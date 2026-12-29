@@ -143,7 +143,10 @@ fn new_window(app: &AppHandle, session: &Arc<Session>, url: Url, features: NewWi
             let blank = Url::parse("about:blank").expect("indirizzo fisso");
             match open_window(app, session, label, blank, Some(features)) {
                 Ok(window) => NewWindowResponse::Create { window },
-                Err(_) => NewWindowResponse::Deny,
+                Err(e) => {
+                    store::log(&session.platform.id, &format!("nuova finestra: {e}"));
+                    NewWindowResponse::Deny
+                }
             }
         }
         other => {
@@ -189,10 +192,10 @@ thread_local! {
 }
 
 fn connect(window: &WebviewWindow, session: Arc<Session>, popup: bool) -> tauri::Result<()> {
-    let target = window.clone();
+    let (target, id) = (window.clone(), session.platform.id.clone());
     window.with_webview(move |webview| {
         if let Err(e) = unsafe { attach(webview, target, session, popup) } {
-            eprintln!("WebView2: {e}");
+            store::log(&id, &format!("WebView2: {e}"));
         }
     })
 }

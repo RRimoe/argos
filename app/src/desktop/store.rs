@@ -68,3 +68,15 @@ pub fn set_last_folder(id: &str, folder: &Path) {
         let _ = std::fs::write(dir.join("last-folder"), text);
     }
 }
+
+/// Annota un problema nel registro dell'app, che riparte da capo oltre 256 KB.
+pub fn log(id: &str, message: &str) {
+    use std::io::Write;
+    let Ok(path) = app_dir(id).map(|d| d.join("argos.log")) else { return };
+    let full = std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024);
+    let file = std::fs::OpenOptions::new().create(true).write(true).append(!full).truncate(full).open(path);
+    if let Ok(mut file) = file {
+        let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
+        let _ = writeln!(file, "{time} {message}");
+    }
+}

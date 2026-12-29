@@ -132,20 +132,22 @@ ps(`Start-Process '${links[1]}'`);
 const first = await open('localhost:4599');
 check('piattaforma caricata', !!first);
 if (!first) process.exit(1);
-check('si comporta come app installata', await first.evaluate(`matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: browser)').matches`));
+check('si comporta come app installata', await first.shows(`matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: browser)').matches`, 5000),
+  JSON.stringify(await first.evaluate(`[location.href, document.readyState, innerWidth, String(matchMedia).slice(0, 80), typeof __TAURI_INTERNALS__, matchMedia('(display-mode: standalone)').media]`)));
 const ipc = await first.evaluate(`window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke('installed').then(() => 'concesso', (e) => 'negato: ' + e) : 'assente'`);
 check('nessun comando per le pagine', /^(negato|assente)/.test(ipc), ipc);
 
 await first.evaluate(`document.cookie = 'sessione=attiva;max-age=9999'`);
 
-const shown = () => desktop('windows').split(/\r?\n/).filter((l) => l && !l.startsWith('#32770'));
+const shown = () => desktop('windows').split(/\r?\n/).filter((l) => l && !l.endsWith('(nascosta)'));
 await first.click('#win');
 check('nuova finestra', await until(() => shown().length === 2), shown().join(' / '));
 const second = await until(async () => (await targets()).find((t) => t.id !== first.id && t.url.includes('4599')));
 check('stessa piattaforma nella nuova finestra', !!second, JSON.stringify((await targets()).map((t) => t.url)));
 shot('due-finestre');
+console.log('registro:', read(path.join(appDir, 'argos.log')), '| tutte le finestre:', desktop('windows'));
 await first.click('#print');
-check('finestra di stampa', await until(() => shown().some((l) => l.endsWith('|Stampa'))), shown().join(' / '));
+check('finestra di stampa', await until(() => shown().some((l) => l === 'Stampa')), shown().join(' / '));
 for (const t of await targets()) if (t.id !== first.id) await fetch(`http://127.0.0.1:9333/json/close/${t.id}`);
 check('le finestre in più si chiudono', await until(() => shown().length === 1), shown().join(' / '));
 
@@ -193,5 +195,6 @@ await sleep(4000);
 check('rimozione', (await run(exe, ['--remove', 'prova-uno'])) === 0);
 check('nessun residuo', !fs.existsSync(appDir) && links.every((l) => !fs.existsSync(l)));
 server.close();
+server.closeAllConnections();
 console.log(failed ? `${failed} prove non riuscite` : 'Tutto a posto');
 process.exit(failed ? 1 : 0);

@@ -15,7 +15,15 @@ function WaitFor($block, $seconds = 15) {
   $end = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $end) { $r = & $block; if ($r) { return $r }; Start-Sleep -Milliseconds 300 }
 }
-function Press($button) { $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class Win { [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+  [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); }
+"@
+function Send($element, $message, $w = 0, $text = $null) {
+  [void][Win]::SendMessage([IntPtr]$element.Current.NativeWindowHandle, $message, [IntPtr]$w, $text)
+}
 # Il dialogo può stare sotto la radice o sotto la finestra che lo ha aperto.
 function Dialog {
   $class = New-Object Windows.Automation.PropertyCondition $A::ClassNameProperty, '#32770'
@@ -28,19 +36,21 @@ function Dialog {
 }
 
 switch ($Action) {
-  'windows' { $windows | Where-Object { -not $_.Current.IsOffscreen } | ForEach-Object { $_.Current.ClassName + '|' + $_.Current.Name } }
+  'windows' { $windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' } | ForEach-Object { $_.Current.Name + $(if ($_.Current.IsOffscreen) { ' (nascosta)' }) } }
   'dialog?' { if (WaitFor { Dialog } 3) { 'aperto' } }
   'save' {
     $dialog = WaitFor { Dialog }
     if (-not $dialog) { 'nessun dialogo'; exit }
     $edit = WaitFor { Find $dialog '1001' }
-    $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+    Send $edit 0x000C 0 $Path # WM_SETTEXT
     $exists = Test-Path $Path
     $title = $dialog.Current.Name
-    Press (Find $dialog '1')
+    $button = Find $dialog '1'
+    [void][Win]::PostMessage([IntPtr]$button.Current.NativeWindowHandle, 0x00F5, [IntPtr]0, [IntPtr]0) # BM_CLICK
     if ($exists) {
-      $yes = WaitFor { Find $dialog 'CommandButton_6' }
-      if ($yes) { Press $yes } else { 'nessuna conferma'; exit }
+      $class = New-Object Windows.Automation.PropertyCondition $A::ClassNameProperty, '#32770'
+      $confirm = WaitFor { $dialog.FindFirst($descendants, $class) }
+      if ($confirm) { Send $confirm 0x0466 6 } else { 'nessuna conferma'; exit } # TDM_CLICK_BUTTON, Sì
     }
     "ok $title"
   }

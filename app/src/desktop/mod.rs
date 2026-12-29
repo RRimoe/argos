@@ -15,7 +15,11 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 pub fn run() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["--app", id] => platform::run(id),
+        ["--app", id] => {
+            let app = id.to_string();
+            std::panic::set_hook(Box::new(move |info| store::log(&app, &format!("errore interno: {info}"))));
+            platform::run(id)
+        }
         // Per installare senza finestre, per esempio su molti computer.
         ["--install", file] => install_all(file),
         // Chiamato da «App installate» di Windows.
