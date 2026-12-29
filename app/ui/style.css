@@ -1,0 +1,36 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f7f5, #161a18);
+  --card: light-dark(#fff, #1f2522);
+  --text: light-dark(#1c2320, #e8ece9);
+  --dim: light-dark(#5b6661, #9aa6a0);
+  --line: light-dark(#dde2de, #323a36);
+  --accent: light-dark(#0f6b57, #4fc3a5);
+  --on-accent: light-dark(#fff, #0c1a16);
+  --bad: light-dark(#a4262c, #ff9d9d);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+h1 { font-size: 24px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+section { margin-bottom: 28px; }
+ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+ul:empty { display: none; }
+li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+li + li { border-top: 1px solid var(--line); }
+li img, li .blank { width: 32px; height: 32px; border-radius: 6px; flex: none; }
+li .blank { display: grid; place-items: center; background: var(--line); font-weight: 600; }
+li .text { flex: 1; min-width: 0; }
+li .name { font-weight: 600; }
+li .address, li .state { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+li .state.bad, #message.bad { color: var(--bad); }
+.note { color: var(--dim); margin: 0 0 12px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button:hover:enabled { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+#message { margin: 0 0 16px; }

@@ -1,0 +1,7 @@
+# File di configurazione di Argos.
+# Una riga per piattaforma:  Nome = indirizzo
+# Dopo l'indirizzo si possono aggiungere altri domini che la piattaforma usa.
+
+Posta = https://posta.example.com
+Magazzino = https://magazzino.example.com/app
+Contabilita = https://conta.example.com https://documenti.example.net

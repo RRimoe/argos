@@ -1,0 +1,46 @@
+# Argos
+
+Installa le piattaforme web come app di Windows: ognuna con la sua icona, la
+sua finestra senza interfaccia del browser e i suoi dati di accesso. Le
+piattaforme non vanno modificate.
+
+## Uso
+
+1. Installa Argos.
+2. Scrivi un file `.argos` con una riga per piattaforma
+   ([esempio](examples/esempio.argos)):
+
+   ```
+   Posta = https://posta.example.com
+   ```
+
+3. Aprilo con un doppio clic e premi **Installa**.
+
+Ogni app compare sul desktop, nel menu Start e in «App installate», da dove si
+può rimuovere. Ricaricando il file, le app si aggiornano. Per installare senza
+finestre: `argos.exe --install file.argos`.
+
+## Cosa fa una piattaforma dentro Argos
+
+- **Salvare:** le pagine che usano la File System Access API riscrivono i file
+  scelti senza altre domande. I download normali aprono «Salva con nome», che
+  ricorda l'ultima cartella e può sostituire un file esistente.
+- **Finestre:** i link e i comandi che aprono una nuova finestra della
+  piattaforma ne aprono una vera, con lo stesso accesso. La pagina risulta
+  installata (`display-mode: standalone`).
+- **Siti esterni:** si aprono nel browser di sistema. Restano in Argos il
+  dominio indicato, i suoi sottodomini e quelli aggiunti sulla stessa riga.
+- **Sicurezza:** le pagine non possono chiamare comandi di Argos né leggere file
+  che non hai scelto. Sono ammessi solo indirizzi `https`, tranne `localhost`.
+
+Google non permette il suo accesso dalle finestre incorporate: nelle
+piattaforme va usato un altro metodo.
+
+## Sviluppo
+
+Rust con [Tauri 2](https://v2.tauri.app) e WebView2.
+
+- `core/`: configurazione, domini ammessi, scelta delle icone. `cargo test`
+  funziona su ogni sistema.
+- `app/`: l'app Windows. Installer: `npx @tauri-apps/cli@2 build` in `app/`.
+- `tests/e2e/`: prova dell'installer su Windows, eseguita da GitHub Actions.

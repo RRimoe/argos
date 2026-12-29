@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Argos</title>
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Argos</h1>
+  <button id="load" class="primary">Carica configurazione</button>
+</header>
+<p id="message" role="status" hidden></p>
+<main>
+  <section id="review" hidden>
+    <h2>Da installare</h2>
+    <p class="note">Installa solo indirizzi di cui ti fidi: queste app potranno scrivere sui file che scegli con «Apri» e «Salva».</p>
+    <ul id="pending"></ul>
+    <div class="actions">
+      <button id="cancel">Annulla</button>
+      <button id="confirm" class="primary">Installa</button>
+    </div>
+  </section>
+  <section id="apps">
+    <h2>App installate</h2>
+    <ul id="list"></ul>
+    <p id="empty" class="note" hidden>Nessuna app. Carica un file con una riga per piattaforma, per esempio:<br><code>Posta = https://posta.example.com</code></p>
+  </section>
+</main>
+</body>
+</html>

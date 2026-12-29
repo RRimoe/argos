@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "manager",
+  "description": "Comandi della finestra di gestione. Le finestre delle piattaforme non ne hanno nessuno.",
+  "local": true,
+  "windows": ["manager"],
+  "permissions": [
+    "core:event:default",
+    "allow-startup-config",
+    "allow-pick-config",
+    "allow-installed",
+    "allow-install",
+    "allow-open-app",
+    "allow-remove"
+  ]
+}

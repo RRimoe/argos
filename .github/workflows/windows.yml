@@ -1,0 +1,33 @@
+name: Windows
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - run: cargo clippy --locked -p argos -p argos-core --all-targets -- -D warnings
+      - name: Installer
+        working-directory: app
+        run: npx -y @tauri-apps/cli@2.13.1 build
+      - name: Prova sull'app installata
+        working-directory: tests/e2e
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1
+          node run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: argos-windows
+          path: |
+            target/release/bundle/nsis/*.exe
+            tests/e2e/out/*

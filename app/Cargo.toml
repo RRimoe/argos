@@ -1,0 +1,34 @@
+[package]
+name = "argos"
+description = "Installa le piattaforme web come app di Windows"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+argos-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = "2.13"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg"] }
+rfd = "0.18"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+# Stesse versioni usate da Tauri: i tipi COM devono coincidere.
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Storage_EnhancedStorage",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem",
+] }
+winreg = "0.55"
