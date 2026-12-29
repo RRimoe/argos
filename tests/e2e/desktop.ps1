@@ -19,6 +19,8 @@ Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class Win { [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, IntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); }
 "@
 function Send($element, $message, $w = 0, $text = $null) {
@@ -37,11 +39,29 @@ function Dialog {
 
 switch ($Action) {
   'windows' { $windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' } | ForEach-Object { $_.Current.Name + $(if ($_.Current.IsOffscreen) { ' (nascosta)' }) } }
-  'dialog?' { if (WaitFor { Dialog } 3) { 'aperto' } }
+  'handle' { ($windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' })[0].Current.NativeWindowHandle }
+  'close-others' {
+    $windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' -and "$($_.Current.NativeWindowHandle)" -ne $Path } |
+      ForEach-Object { [void][Win]::PostMessage([IntPtr]$_.Current.NativeWindowHandle, 0x0010, [IntPtr]0, [IntPtr]0) } # WM_CLOSE
+  }
+  'menu' {
+    $name = New-Object Windows.Automation.PropertyCondition $A::NameProperty, $Path
+    $item = WaitFor { foreach ($w in $windows) { $i = $w.FindFirst($descendants, $name); if ($i) { return $i } } } 5
+    if (-not $item) { 'voce non trovata'; exit }
+    $r = $item.Current.BoundingRectangle
+    [void][Win]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2)
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]0); [Win]::mouse_event(4, 0, 0, 0, [IntPtr]0)
+    'ok'
+  }
   'save' {
     $dialog = WaitFor { Dialog }
     if (-not $dialog) { 'nessun dialogo'; exit }
-    $edit = WaitFor { Find $dialog '1001' }
+    # Anche la barra dell'indirizzo ha id 1001: serve quella di classe Edit.
+    $isName = New-Object Windows.Automation.AndCondition @(
+      (New-Object Windows.Automation.PropertyCondition $A::AutomationIdProperty, '1001'),
+      (New-Object Windows.Automation.PropertyCondition $A::ClassNameProperty, 'Edit'))
+    $edit = WaitFor { $dialog.FindFirst($descendants, $isName) }
+    if (-not $edit) { 'campo del nome non trovato'; exit }
     Send $edit 0x000C 0 $Path # WM_SETTEXT
     $exists = Test-Path $Path
     $title = $dialog.Current.Name

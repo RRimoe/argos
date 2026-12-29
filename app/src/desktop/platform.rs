@@ -20,6 +20,7 @@ use std::{
 };
 use tauri::{
     image::Image,
+    menu::{Menu, MenuItem},
     webview::{NewWindowFeatures, NewWindowResponse},
     AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
@@ -34,12 +35,19 @@ use windows::{
 };
 
 const FIRST: &str = "w0";
+const NEW_WINDOW: &str = "new-window";
 
 struct Session {
     platform: Platform,
     dir: PathBuf,
     icon: Option<Image<'static>>,
     windows: AtomicU32,
+}
+
+impl Session {
+    fn next_label(&self) -> String {
+        format!("w{}", self.windows.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 pub fn run(id: &str) -> Result<()> {
@@ -63,6 +71,22 @@ pub fn run(id: &str) -> Result<()> {
             }
         }))
         .plugin(tauri_plugin_window_state::Builder::default().with_filter(|label| label == FIRST).build())
+        .on_menu_event({
+            let session = session.clone();
+            move |app, event| {
+                if event.id() == NEW_WINDOW {
+                    // Fuori dal thread principale: creare una finestra dentro la
+                    // gestione di un evento bloccherebbe WebView2.
+                    let (app, session) = (app.clone(), session.clone());
+                    std::thread::spawn(move || {
+                        let url = session.platform.url.clone();
+                        if let Err(e) = open_window(&app, &session, session.next_label(), url, None) {
+                            store::log(&session.platform.id, &format!("nuova finestra dal menu: {e}"));
+                        }
+                    });
+                }
+            }
+        })
         .setup(move |app| {
             let url = session.platform.url.clone();
             open_window(app.handle(), &session, FIRST.into(), url, None)?;
@@ -125,6 +149,12 @@ fn open_window(
     if let Some(icon) = &session.icon {
         builder = builder.icon(icon.clone())?;
     }
+    // Il tasto sta nelle finestre intere, non in quelle piccole aperte dal sito
+    // (stampa, presentazione), che chiedono una dimensione precisa.
+    if features.as_ref().is_none_or(|f| f.size().is_none()) {
+        let button = MenuItem::with_id(app, NEW_WINDOW, "Nuova finestra", true, None::<&str>)?;
+        builder = builder.menu(Menu::with_items(app, &[&button])?);
+    }
     if let Some(features) = features {
         builder = builder.window_features(features);
     }
@@ -138,10 +168,9 @@ fn open_window(
 fn new_window(app: &AppHandle, session: &Arc<Session>, url: Url, features: NewWindowFeatures) -> NewWindowResponse<tauri::Wry> {
     match session.platform.destination(&url) {
         Destination::Inside => {
-            let label = format!("w{}", session.windows.fetch_add(1, Ordering::Relaxed));
             // L'indirizzo lo carica WebView2 quando la finestra è pronta.
             let blank = Url::parse("about:blank").expect("indirizzo fisso");
-            match open_window(app, session, label, blank, Some(features)) {
+            match open_window(app, session, session.next_label(), blank, Some(features)) {
                 Ok(window) => NewWindowResponse::Create { window },
                 Err(e) => {
                     store::log(&session.platform.id, &format!("nuova finestra: {e}"));

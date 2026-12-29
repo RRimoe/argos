@@ -25,7 +25,8 @@ finestre: `argos.exe --install file.argos`.
 - **Salvare:** le pagine che usano la File System Access API riscrivono i file
   scelti senza altre domande. I download normali aprono «Salva con nome», che
   ricorda l'ultima cartella e può sostituire un file esistente.
-- **Finestre:** i link e i comandi che aprono una nuova finestra della
+- **Finestre:** «Nuova finestra», in alto, apre un'altra finestra della stessa
+  piattaforma. I link e i comandi che aprono una nuova finestra della
   piattaforma ne aprono una vera, con lo stesso accesso. La pagina risulta
   installata (`display-mode: standalone`).
 - **Siti esterni:** si aprono nel browser di sistema. Restano in Argos il

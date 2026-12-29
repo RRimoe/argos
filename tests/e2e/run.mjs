@@ -36,7 +36,7 @@ const run = (file, args) => new Promise((r) => spawn(file, args).on('exit', r).o
 const targets = () => fetch('http://127.0.0.1:9333/json/list').then((r) => r.json())
   .then((l) => l.filter((t) => t.type === 'page')).catch(() => []);
 async function open(match, ms = 30000) {
-  const target = await until(async () => (await targets()).find((t) => t.url.includes(match)), ms);
+  const target = await until(async () => (await targets()).find((t) => t.id === match || t.url.includes(match)), ms);
   if (!target) return null;
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r, e) => { ws.onopen = r; ws.onerror = e; });
@@ -65,10 +65,10 @@ desktop('icon', path.join(OUT, 'icona.png'));
 const icon = fs.readFileSync('out/icona.png');
 const page = `<!doctype html><title>Prova uno</title><link rel=manifest href=/m.json><h1>Piattaforma di prova</h1>
 <a id=win href=/ target=_blank rel=noopener>Nuova finestra</a> <a id=att href=/file target=_blank>Allegato</a>
-<a id=ext href=http://127.0.0.1:4599/esterno target=_blank>Esterno</a> <button id=print>Stampa</button>
+<a id=ext href=http://127.0.0.1:4599/esterno target=_blank>Esterno</a> <button id=stampa>Stampa</button>
 <button id=dl>Scarica</button> <button id=pick>Salva</button> <button id=again>Salva ancora</button><p id=log></p>
 <script>
-print.onclick=()=>{const w=open('','_blank','width=500,height=400');w.document.write('<title>Stampa</title>pronta')};
+stampa.onclick=()=>{const w=open('','_blank','width=500,height=400');w.document.write('<title>Stampa</title>pronta')};
 dl.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['scaricato']));a.download='rapporto.csv';a.click()};
 let h; const w=async t=>{const s=await h.createWritable();await s.write(t);await s.close();log.textContent=t};
 pick.onclick=async()=>{try{h=await showSaveFilePicker({suggestedName:'doc.txt'});await w('primo')}catch(e){log.textContent=e}};
@@ -130,7 +130,7 @@ await sleep(2000);
 // ---- Piattaforma, dal collegamento come farebbe una persona ----
 ps(`Start-Process '${links[1]}'`);
 const first = await open('localhost:4599');
-check('piattaforma caricata', !!first);
+check('piattaforma caricata', await first?.shows(`document.readyState === 'complete' && !!document.querySelector('#ext')`));
 if (!first) process.exit(1);
 check('si comporta come app installata', await first.shows(`matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: browser)').matches`, 5000),
   JSON.stringify(await first.evaluate(`[location.href, document.readyState, innerWidth, String(matchMedia).slice(0, 80), typeof __TAURI_INTERNALS__, matchMedia('(display-mode: standalone)').media]`)));
@@ -139,17 +139,29 @@ check('nessun comando per le pagine', /^(negato|assente)/.test(ipc), ipc);
 
 await first.evaluate(`document.cookie = 'sessione=attiva;max-age=9999'`);
 
+const handle = desktop('handle');
 const shown = () => desktop('windows').split(/\r?\n/).filter((l) => l && !l.endsWith('(nascosta)'));
+let pressed = desktop('menu', 'Nuova finestra');
+check('tasto Nuova finestra di Argos', await until(() => shown().length === 2), `${pressed}: ${shown().join(' / ')}`);
+shot('tasto-nuova-finestra');
+const closeOthers = async () => {
+  desktop('close-others', handle);
+  return until(() => shown().length === 1);
+};
+const mine = await until(async () => (await targets()).find((t) => t.id !== first.id && t.url.includes('4599')));
+const twin = mine && await open(mine.id);
+check('stesso accesso nella nuova finestra', await twin?.shows(`document.cookie.includes('sessione')`));
+await closeOthers();
+
 await first.click('#win');
-check('nuova finestra', await until(() => shown().length === 2), shown().join(' / '));
+check('link in una nuova finestra', await until(() => shown().length === 2), shown().join(' / '));
 const second = await until(async () => (await targets()).find((t) => t.id !== first.id && t.url.includes('4599')));
 check('stessa piattaforma nella nuova finestra', !!second, JSON.stringify((await targets()).map((t) => t.url)));
 shot('due-finestre');
 console.log('registro:', read(path.join(appDir, 'argos.log')), '| tutte le finestre:', desktop('windows'));
-await first.click('#print');
+await first.click('#stampa');
 check('finestra di stampa', await until(() => shown().some((l) => l === 'Stampa')), shown().join(' / '));
-for (const t of await targets()) if (t.id !== first.id) await fetch(`http://127.0.0.1:9333/json/close/${t.id}`);
-check('le finestre in più si chiudono', await until(() => shown().length === 1), shown().join(' / '));
+check('le finestre in più si chiudono', await closeOthers(), shown().join(' / '));
 
 const csv = path.join(OUT, 'rapporto.csv');
 fs.writeFileSync(csv, 'vecchio contenuto più lungo');
