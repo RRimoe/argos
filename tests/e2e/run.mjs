@@ -99,7 +99,16 @@ process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=933
 // Dal collegamento, come farebbe una persona.
 ps(`Start-Process '${links[1]}'`);
 const browser = await until(() => chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null), 40000);
-if (!browser) { shot('errore'); check('finestra aperta', false); process.exit(1); }
+if (!browser) {
+  shot('errore');
+  check('finestra aperta', false);
+  console.log(ps(`Get-CimInstance Win32_Process | Where-Object Name -match 'argos|webview2' | ForEach-Object { $_.Name + ' ' + $_.CommandLine.Substring(0, [Math]::Min(600, $_.CommandLine.Length)) }`));
+  console.log(ps(`Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message`));
+  ps(`Get-Process argos -ErrorAction SilentlyContinue | Stop-Process -Force`);
+  const direct = spawnSync(exe, ['--app', 'prova-uno'], { encoding: 'utf8', timeout: 15000 });
+  console.log('diretto:', direct.status, direct.signal, direct.stdout, direct.stderr);
+  process.exit(1);
+}
 const context = browser.contexts()[0];
 const pages = () => context.pages();
 const first = await until(() => pages().find((p) => p.url().startsWith('http://localhost:4599')));
