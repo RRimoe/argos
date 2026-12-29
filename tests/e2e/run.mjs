@@ -201,13 +201,17 @@ check('sito esterno non in Argos', (await targets()).every((t) => !t.url.include
 // ---- Accesso che resta, e rimozione ----
 const quit = async () => {
   ps(`Get-Process argos -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }`);
-  await until(async () => (await targets()).length === 0);
-  await sleep(3000);
+  const gone = await until(() => ps(`@(Get-Process argos -ErrorAction SilentlyContinue).Count`) === '0', 15000);
+  check('chiudendo la finestra Argos finisce', gone, desktop('windows'));
 };
 await quit();
 ps(`Start-Process '${links[1]}'`);
-const again = await open('localhost:4599');
-check('accesso conservato alla riapertura', await again?.evaluate(`document.cookie.includes('sessione')`));
+const again = await open('localhost:4599', 20000);
+const facts = () => [ps(`Get-Process argos,msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Id) $($_.StartTime.ToString('HH:mm:ss'))" }`),
+  read(path.join(appDir, 'argos.log')), desktop('windows'), new Date().toISOString()].join(' | ');
+check('riapertura', !!again, facts());
+check('accesso conservato alla riapertura', await again?.shows(`document.cookie.includes('sessione')`, 5000));
+stopIfFailed();
 check('non si rimuove mentre è aperta', (await Promise.race([run(exe, ['--remove', 'prova-uno']), sleep(3000).then(() => 'dialogo')])) !== 0 && fs.existsSync(links[1]));
 ps(`Get-Process argos | Stop-Process -Force`);
 await sleep(4000);

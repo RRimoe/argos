@@ -24,6 +24,7 @@ use tauri::{
     webview::{NewWindowFeatures, NewWindowResponse},
     AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
+use tauri_plugin_window_state::StateFlags;
 use url::Url;
 use webview2_com::{
     take_pwstr, DownloadStartingEventHandler, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
@@ -64,32 +65,38 @@ pub fn run(id: &str) -> Result<()> {
     let session = Arc::new(Session { platform, dir, icon, windows: AtomicU32::new(1) });
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window(FIRST).or_else(|| app.webview_windows().into_values().next()) {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
+        .plugin(tauri_plugin_single_instance::init({
+            let session = session.clone();
+            move |app, _, _| {
+                // Una finestra nascosta sta solo finendo un download.
+                let visible = |w: &WebviewWindow| w.is_visible().unwrap_or(false);
+                match app.webview_windows().into_values().find(visible) {
+                    Some(w) => {
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                    None => open_another(app, &session),
+                }
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().with_filter(|label| label == FIRST).build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
+                .with_filter(|label| label == FIRST)
+                .build(),
+        )
         .on_menu_event({
             let session = session.clone();
             move |app, event| {
                 if event.id() == NEW_WINDOW {
-                    // Fuori dal thread principale: creare una finestra dentro la
-                    // gestione di un evento bloccherebbe WebView2.
-                    let (app, session) = (app.clone(), session.clone());
-                    std::thread::spawn(move || {
-                        let url = session.platform.url.clone();
-                        if let Err(e) = open_window(&app, &session, session.next_label(), url, None) {
-                            store::log(&session.platform.id, &format!("nuova finestra dal menu: {e}"));
-                        }
-                    });
+                    open_another(app, &session);
                 }
             }
         })
         .setup(move |app| {
             let url = session.platform.url.clone();
-            open_window(app.handle(), &session, FIRST.into(), url, None)?;
+            open_window(app.handle(), &session, FIRST.into(), url, None)
+                .inspect_err(|e| super::show_error(&format!("Non riesco ad aprire la finestra: {e}")))?;
             Ok(())
         })
         .run(super::context(Some(id)))?;
@@ -161,6 +168,18 @@ fn open_window(
     let window = builder.build()?;
     connect(&window, session.clone(), popup)?;
     Ok(window)
+}
+
+/// Un'altra finestra intera. Su un altro thread, perché crearla dentro la
+/// gestione di un evento bloccherebbe WebView2.
+fn open_another(app: &AppHandle, session: &Arc<Session>) {
+    let (app, session) = (app.clone(), session.clone());
+    std::thread::spawn(move || {
+        let url = session.platform.url.clone();
+        if let Err(e) = open_window(&app, &session, session.next_label(), url, None) {
+            store::log(&session.platform.id, &format!("nuova finestra: {e}"));
+        }
+    });
 }
 
 /// `window.open` e i link `target="_blank"`: se restano nella piattaforma
@@ -273,28 +292,35 @@ unsafe fn attach(
             core.Source(&mut source)?;
             let source = take_pwstr(source);
 
+            // Il pannello di WebView2 resterebbe aperto e vuoto: chi salva ha
+            // appena scelto dove, e se qualcosa va storto lo diciamo qui sotto.
+            args.SetHandled(true)?;
             // Finestra aperta solo per scaricare: sparisce, e si chiude a fine
             // download perché chiuderla subito lo interromperebbe.
-            if popup && (source.is_empty() || source == "about:blank") {
+            let only_download = popup && (source.is_empty() || source == "about:blank");
+            if only_download {
                 let _ = window.hide();
-                // Anche il pannello dei download, che apparterrebbe a questa finestra.
-                args.SetHandled(true)?;
-                let window = window.clone();
-                let mut token = 0;
-                args.DownloadOperation()?.add_StateChanged(
-                    &StateChangedEventHandler::create(Box::new(move |operation, _| {
-                        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
-                        if let Some(operation) = operation {
-                            operation.State(&mut state)?;
-                        }
-                        if state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
-                            close_later(window.app_handle(), window.label());
-                        }
-                        Ok(())
-                    })),
-                    &mut token,
-                )?;
             }
+            let owner = window.clone();
+            args.DownloadOperation()?.add_StateChanged(
+                &StateChangedEventHandler::create(Box::new(move |operation, _| {
+                    let Some(operation) = operation else { return Ok(()) };
+                    let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                    operation.State(&mut state)?;
+                    if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+                        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+                        operation.InterruptReason(&mut reason)?;
+                        if reason != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED {
+                            std::thread::spawn(|| super::show_error("Il file non è stato salvato. Riprova."));
+                        }
+                    }
+                    if only_download && state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+                        close_later(owner.app_handle(), owner.label());
+                    }
+                    Ok(())
+                })),
+                &mut 0,
+            )?;
 
             let deferral = args.GetDeferral()?;
             ask_where(&window, &session, suggested, Waiting { args, deferral });
