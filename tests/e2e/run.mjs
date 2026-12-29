@@ -89,16 +89,48 @@ check('identità separata', aumid === 'Argos.App.prova-uno', aumid);
 const UNINSTALL = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Argos.prova-uno';
 check('voce in App installate', ps(`(Get-ItemProperty '${UNINSTALL}').DisplayName`) === 'Prova uno');
 
-// Finestra di gestione.
-const manager = spawn(exe, [path.resolve('out/prova.argos')]);
-await sleep(6000);
-shot('gestione');
-manager.kill();
+// Porta di controllo per la prova. La variabile d'ambiente di WebView2 non vale
+// per i processi elevati come quelli di GitHub Actions: serve la policy.
+for (const hive of ['HKLM', 'HKCU']) {
+  const key = `${hive}:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`;
+  ps(`New-Item '${key}' -Force | Out-Null; Set-ItemProperty '${key}' 'argos.exe' '--remote-debugging-port=9333'`);
+}
+const connect = () => until(() => chromium.connectOverCDP('http://127.0.0.1:9333', { timeout: 5000 }).catch(() => null), 30000);
 
-process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333';
+// Finestra di gestione, aperta con il file come da un doppio clic.
+const manager = spawn(exe, [path.resolve('out/prova.argos')]);
+const managed = await connect();
+check('gestione aperta', !!managed);
+if (managed) {
+  const ui = await until(() => managed.contexts()[0].pages().find((p) => p.url().includes('tauri')));
+  const seen = await ui.waitForSelector('#review:not([hidden])', { timeout: 10000 }).catch(() => null);
+  check('file proposto', !!seen);
+  if (!seen) {
+    console.log(ui.url(), await ui.evaluate(async () => {
+      const wait = (p) => Promise.race([p, new Promise((r) => setTimeout(r, 4000, 'nessuna risposta'))]).then(JSON.stringify, (e) => `errore ${e}`);
+      const out = { tauri: typeof window.__TAURI__, main: typeof refresh };
+      for (const c of ['installed', 'startup_config']) out[c] = await wait(window.__TAURI_INTERNALS__.invoke(c));
+      return JSON.stringify(out);
+    }).catch(String));
+    ui.on('console', (m) => console.log('console:', m.text()));
+    ui.on('pageerror', (e) => console.log('pagina:', e.message));
+    await ui.reload().catch(() => {});
+    await sleep(3000);
+  } else {
+    shot('gestione');
+    await ui.click('#confirm');
+    check('installa dalla finestra', await ui.waitForSelector('#message:not([hidden]):not(.bad)', { timeout: 20000 }).catch(() => null));
+    check('elenco delle app', (await ui.textContent('#list')).includes('Prova uno'));
+  }
+  shot('gestione-dopo');
+  await managed.close().catch(() => {});
+}
+manager.kill();
+await sleep(3000);
+
 // Dal collegamento, come farebbe una persona.
 ps(`Start-Process '${links[1]}'`);
-const browser = await until(() => chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null), 40000);
+const browser = await connect();
 if (!browser) {
   shot('errore');
   check('finestra aperta', false);
