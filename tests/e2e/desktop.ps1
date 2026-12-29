@@ -26,6 +26,12 @@ public class Win { [DllImport("user32.dll", CharSet = CharSet.Unicode)]
 function Send($element, $message, $w = 0, $text = $null) {
   [void][Win]::SendMessage([IntPtr]$element.Current.NativeWindowHandle, $message, [IntPtr]$w, $text)
 }
+function Click($element) {
+  $r = $element.Current.BoundingRectangle
+  [void][Win]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2)
+  [Win]::mouse_event(2, 0, 0, 0, [IntPtr]0); [Win]::mouse_event(4, 0, 0, 0, [IntPtr]0)
+  Start-Sleep -Milliseconds 300
+}
 # Il dialogo può stare sotto la radice o sotto la finestra che lo ha aperto.
 function Dialog {
   $class = New-Object Windows.Automation.PropertyCondition $A::ClassNameProperty, '#32770'
@@ -48,9 +54,7 @@ switch ($Action) {
     $name = New-Object Windows.Automation.PropertyCondition $A::NameProperty, $Path
     $item = WaitFor { foreach ($w in $windows) { $i = $w.FindFirst($descendants, $name); if ($i) { return $i } } } 5
     if (-not $item) { 'voce non trovata'; exit }
-    $r = $item.Current.BoundingRectangle
-    [void][Win]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2)
-    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]0); [Win]::mouse_event(4, 0, 0, 0, [IntPtr]0)
+    Click $item
     'ok'
   }
   'save' {
@@ -62,11 +66,14 @@ switch ($Action) {
       (New-Object Windows.Automation.PropertyCondition $A::ClassNameProperty, 'Edit'))
     $edit = WaitFor { $dialog.FindFirst($descendants, $isName) }
     if (-not $edit) { 'campo del nome non trovato'; exit }
-    Send $edit 0x000C 0 $Path # WM_SETTEXT
     $exists = Test-Path $Path
     $title = $dialog.Current.Name
-    $button = Find $dialog '1'
-    [void][Win]::PostMessage([IntPtr]$button.Current.NativeWindowHandle, 0x00F5, [IntPtr]0, [IntPtr]0) # BM_CLICK
+    # Con la tastiera: il dialogo ignora un testo impostato via messaggio.
+    Click $edit
+    [Windows.Forms.SendKeys]::SendWait('^a')
+    [Windows.Forms.SendKeys]::SendWait($Path)
+    Start-Sleep -Milliseconds 300
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
     if ($exists) {
       $class = New-Object Windows.Automation.PropertyCondition $A::ClassNameProperty, '#32770'
       $confirm = WaitFor { $dialog.FindFirst($descendants, $class) }

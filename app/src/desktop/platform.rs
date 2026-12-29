@@ -277,6 +277,8 @@ unsafe fn attach(
             // download perché chiuderla subito lo interromperebbe.
             if popup && (source.is_empty() || source == "about:blank") {
                 let _ = window.hide();
+                // Anche il pannello dei download, che apparterrebbe a questa finestra.
+                args.SetHandled(true)?;
                 let window = window.clone();
                 let mut token = 0;
                 args.DownloadOperation()?.add_StateChanged(

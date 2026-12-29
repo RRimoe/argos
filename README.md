@@ -45,3 +45,7 @@ Rust con [Tauri 2](https://v2.tauri.app) e WebView2.
   funziona su ogni sistema.
 - `app/`: l'app Windows. Installer: `npx @tauri-apps/cli@2 build` in `app/`.
 - `tests/e2e/`: prova dell'installer su Windows, eseguita da GitHub Actions.
+
+Ogni commit alza la versione in `Cargo.toml` e la usa come titolo (`v0.1.1`),
+con la descrizione nel corpo. Se le prove passano, GitHub Actions pubblica una
+release con l'installer.

@@ -17,6 +17,10 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` [${detail}]`}`);
   if (!ok) { failed += 1; shot(`errore-${failed}`); }
 }
+// Se i salvataggi non funzionano le prove dopo aspetterebbero a vuoto.
+function stopIfFailed() {
+  if (failed) { console.log(`${failed} prove non riuscite: mi fermo`); process.exit(1); }
+}
 async function until(fn, ms = 15000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
     const v = await fn();
@@ -163,6 +167,7 @@ await first.click('#stampa');
 check('finestra di stampa', await until(() => shown().some((l) => l === 'Stampa')), shown().join(' / '));
 check('le finestre in più si chiudono', await closeOthers(), shown().join(' / '));
 
+stopIfFailed();
 const csv = path.join(OUT, 'rapporto.csv');
 fs.writeFileSync(csv, 'vecchio contenuto più lungo');
 await first.click('#dl');
@@ -171,6 +176,7 @@ shot('salva-con-nome');
 let said = desktop('save', csv);
 check('dialogo di salvataggio', said === 'ok Salva con nome', said);
 check('download sul file esistente', await until(() => read(csv) === 'scaricato'), read(csv));
+shot('dopo-download');
 check('cartella ricordata', read(path.join(appDir, 'last-folder')) === OUT, read(path.join(appDir, 'last-folder')));
 
 const att = path.join(OUT, 'allegato.txt');
@@ -187,6 +193,7 @@ await first.click('#again');
 check('secondo salvataggio senza domande', await until(() => read(doc) === 'secondo', 8000), await first.evaluate('log.textContent'));
 shot('finale');
 
+stopIfFailed();
 await first.click('#ext');
 check('sito esterno nel browser di sistema', await until(() => external > 0));
 check('sito esterno non in Argos', (await targets()).every((t) => !t.url.includes('127.0.0.1')));
