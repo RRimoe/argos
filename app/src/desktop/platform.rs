@@ -10,9 +10,10 @@ use argos_core::{
     policy::{self, Destination},
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         Arc,
@@ -22,7 +23,7 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
     webview::{NewWindowFeatures, NewWindowResponse},
-    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_window_state::StateFlags;
 use url::Url;
@@ -43,6 +44,8 @@ struct Session {
     dir: PathBuf,
     icon: Option<Image<'static>>,
     windows: AtomicU32,
+    /// Download non ancora finiti.
+    downloads: AtomicU32,
 }
 
 impl Session {
@@ -62,7 +65,7 @@ pub fn run(id: &str) -> Result<()> {
     });
     // Vuota: serve solo perché WebView2 non aggiunga «(1)» ai nomi proposti.
     std::fs::create_dir_all(dir.join("downloads"))?;
-    let session = Arc::new(Session { platform, dir, icon, windows: AtomicU32::new(1) });
+    let session = Arc::new(Session { platform, dir, icon, windows: AtomicU32::new(1), downloads: AtomicU32::new(0) });
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init({
@@ -166,6 +169,14 @@ fn open_window(
         builder = builder.window_features(features);
     }
     let window = builder.build()?;
+    window.on_window_event({
+        let (app, session) = (app.clone(), session.clone());
+        move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                exit_if_idle(&app, &session);
+            }
+        }
+    });
     connect(&window, session.clone(), popup)?;
     Ok(window)
 }
@@ -221,7 +232,21 @@ fn close_later(app: &AppHandle, label: &str) {
     let (app, label) = (app.clone(), label.to_string());
     std::thread::spawn(move || {
         if let Some(w) = app.get_webview_window(&label) {
-            let _ = w.close();
+            let _ = w.destroy();
+        }
+    });
+}
+
+/// Chiusa l'ultima finestra visibile Argos termina, a meno che una finestra
+/// nascosta stia ancora scaricando un file.
+fn exit_if_idle(app: &AppHandle, session: &Arc<Session>) {
+    let (app, session) = (app.clone(), session.clone());
+    std::thread::spawn(move || {
+        // La finestra appena chiusa deve prima sparire dall'elenco.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let visible = app.webview_windows().values().any(|w| w.is_visible().unwrap_or(false));
+        if !visible && session.downloads.load(Ordering::Relaxed) == 0 {
+            app.exit(0);
         }
     });
 }
@@ -232,6 +257,7 @@ fn close_later(app: &AppHandle, label: &str) {
 struct Waiting {
     args: ICoreWebView2DownloadStartingEventArgs,
     deferral: ICoreWebView2Deferral,
+    finished: Rc<dyn Fn()>,
 }
 
 thread_local! {
@@ -301,7 +327,20 @@ unsafe fn attach(
             if only_download {
                 let _ = window.hide();
             }
-            let owner = window.clone();
+            session.downloads.fetch_add(1, Ordering::Relaxed);
+            let finished: Rc<dyn Fn()> = {
+                let (window, session, done) = (window.clone(), session.clone(), Cell::new(false));
+                Rc::new(move || {
+                    if !done.replace(true) {
+                        session.downloads.fetch_sub(1, Ordering::Relaxed);
+                        if only_download {
+                            close_later(window.app_handle(), window.label());
+                        }
+                        exit_if_idle(window.app_handle(), &session);
+                    }
+                })
+            };
+            let on_change = finished.clone();
             args.DownloadOperation()?.add_StateChanged(
                 &StateChangedEventHandler::create(Box::new(move |operation, _| {
                     let Some(operation) = operation else { return Ok(()) };
@@ -314,8 +353,8 @@ unsafe fn attach(
                             std::thread::spawn(|| super::show_error("Il file non è stato salvato. Riprova."));
                         }
                     }
-                    if only_download && state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
-                        close_later(owner.app_handle(), owner.label());
+                    if state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+                        on_change();
                     }
                     Ok(())
                 })),
@@ -323,7 +362,7 @@ unsafe fn attach(
             )?;
 
             let deferral = args.GetDeferral()?;
-            ask_where(&window, &session, suggested, Waiting { args, deferral });
+            ask_where(&window, &session, suggested, Waiting { args, deferral, finished });
             Ok(())
         })),
         &mut token,
@@ -347,6 +386,9 @@ fn ask_where(window: &WebviewWindow, session: &Arc<Session>, suggested: PathBuf,
                     None => w.args.SetCancel(true),
                 };
                 let _ = w.deferral.Complete();
+            }
+            if chosen.is_none() {
+                (w.finished)();
             }
         });
     });

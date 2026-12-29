@@ -183,7 +183,12 @@ const att = path.join(OUT, 'allegato.txt');
 await first.click('#att');
 said = desktop('save', att);
 check('allegato in nuova finestra', await until(() => read(att) === 'allegato'), said);
+check('la finestra del download si chiude', await until(async () => (await targets()).length === 1), JSON.stringify((await targets()).map((t) => t.url)));
 check('nessuna finestra vuota', await until(() => shown().length === 1), shown().join(' / '));
+
+await first.click('#att');
+said = desktop('cancel');
+check('salvataggio annullato', said === 'ok' && await until(async () => (await targets()).length === 1), `${said} ${(await targets()).length}`);
 
 const doc = path.join(OUT, 'doc.txt');
 await first.click('#pick');

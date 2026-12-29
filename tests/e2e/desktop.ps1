@@ -57,6 +57,12 @@ switch ($Action) {
     Click $item
     'ok'
   }
+  'cancel' {
+    $dialog = WaitFor { Dialog }
+    if (-not $dialog) { 'nessun dialogo'; exit }
+    [void][Win]::PostMessage([IntPtr]$dialog.Current.NativeWindowHandle, 0x0010, [IntPtr]0, [IntPtr]0) # WM_CLOSE
+    'ok'
+  }
   'save' {
     $dialog = WaitFor { Dialog }
     if (-not $dialog) { 'nessun dialogo'; exit }
