@@ -6,7 +6,8 @@ piattaforme non vanno modificate.
 
 ## Uso
 
-1. Installa Argos.
+1. Apri `Argos-<versione>-Windows-x64.exe` e conferma. Si installa solo per il
+   tuo utente, senza permessi di amministratore. Senza finestre: `--quiet`.
 2. Compila il [modello](examples/modello.json) con nome e indirizzo di ogni
    piattaforma. Le voci vuote vengono saltate.
 
@@ -49,7 +50,9 @@ Rust con [Tauri 2](https://v2.tauri.app) e WebView2.
 
 - `core/`: configurazione, domini ammessi, scelta delle icone. `cargo test`
   funziona su ogni sistema.
-- `app/`: l'app Windows. Installer: `npx @tauri-apps/cli@2 build` in `app/`.
+- `app/`: l'app Windows. Si compila con
+  `npx @tauri-apps/cli@2 build --no-bundle` in `app/`. Non c'è un installer a
+  parte: `argos.exe`, aperto da dove è stato scaricato, installa sé stesso.
 - `tests/e2e/`: prova dell'installer su Windows, eseguita da GitHub Actions.
 
 Ogni commit alza la versione in `Cargo.toml` e la usa come titolo (`v0.1.1`),

@@ -1,4 +1,5 @@
-//! Argos su Windows. Lo stesso eseguibile fa due cose:
+//! Argos su Windows. Lo stesso eseguibile fa tre cose:
+//! - aperto da dove è stato scaricato, installa sé stesso;
 //! - senza opzioni (o con un file di configurazione) apre la gestione delle app;
 //! - con `--app <id>` apre una piattaforma installata.
 
@@ -6,6 +7,7 @@ mod icon;
 mod install;
 mod manager;
 mod platform;
+mod setup;
 mod store;
 
 use std::path::PathBuf;
@@ -24,12 +26,11 @@ pub fn run() -> i32 {
         ["--install", file] => install_all(file),
         // Chiamato da «App installate» di Windows.
         ["--remove", id] => install::remove(id).inspect_err(|e| show_error(&e.to_string())),
-        // Chiamato dal programma di disinstallazione di Argos.
-        ["--remove-all"] => {
-            for p in store::installed() {
-                let _ = install::remove(&p.id);
-            }
-            Ok(())
+        ["--quiet"] => setup::install(),
+        ["--uninstall"] => setup::ask_uninstall().inspect_err(|e| show_error(&e.to_string())),
+        ["--uninstall", "--quiet"] => setup::uninstall(),
+        [] if !cfg!(debug_assertions) && !setup::is_installed_copy() => {
+            setup::ask().inspect_err(|e| show_error(&format!("Installazione non riuscita: {e}")))
         }
         [] => manager::run(None),
         [file] if !file.starts_with("--") => manager::run(Some(PathBuf::from(file))),
@@ -48,6 +49,9 @@ pub fn run() -> i32 {
 }
 
 fn install_all(file: &str) -> Result<()> {
+    if !setup::exe()?.exists() {
+        return Err("Prima installa Argos.".into());
+    }
     for p in store::read_config(file.as_ref())? {
         install::install(&p)?;
     }

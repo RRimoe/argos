@@ -95,15 +95,26 @@ const server = http.createServer((req, res) => {
 }).listen(4599);
 
 // ---- Installazione ----
-const bundle = '../../target/release/bundle/nsis';
-const setup = path.resolve(bundle, fs.readdirSync(bundle).find((f) => f.endsWith('.exe')));
-check('installer', (await run(setup, ['/S'])) === 0);
+const dist = '../../dist';
+const setup = path.resolve(dist, fs.readdirSync(dist).find((f) => f.endsWith('.exe')));
 const exe = path.join(local, 'Argos', 'argos.exe');
-check('Argos installato', fs.existsSync(exe), exe);
+const programs = path.join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs');
+const own = [path.join(programs, 'Argos.lnk'), path.join(process.env.USERPROFILE, 'Desktop/Argos.lnk')];
+const uninstallKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Argos';
+check('senza installare non crea app', (await run(setup, ['--install', 'nessuno.json'])) !== 0);
+const wizard = run(setup, []);
+shot('installer');
+const answer = desktop('yes');
+check('installer', answer === 'ok Argos' && (await wizard) === 0, answer);
+check('Argos installato', fs.existsSync(exe) && own.every((l) => fs.existsSync(l)), exe);
+check('Argos in App installate', ps(`(Get-ItemProperty '${uninstallKey}').DisplayName`) === 'Argos');
+check('Argos si apre dopo l\'installazione', await until(() => desktop('windows').includes('Argos')), desktop('windows'));
+ps(`Get-Process argos | Stop-Process -Force`);
+await sleep(2000);
 
 fs.writeFileSync('out/prova.json', JSON.stringify({ piattaforme: [{ nome: 'Prova uno', url: 'http://localhost:4599' }, { nome: '', url: '' }] }));
 check('app creata dal file', (await run(exe, ['--install', path.resolve('out/prova.json')])) === 0);
-const links = [path.join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs/Prova uno.lnk'), path.join(process.env.USERPROFILE, 'Desktop/Prova uno.lnk')];
+const links = [path.join(programs, 'Prova uno.lnk'), path.join(process.env.USERPROFILE, 'Desktop/Prova uno.lnk')];
 check('collegamenti', links.every((l) => fs.existsSync(l)), links.join());
 const pixel = ps(`Add-Type -AssemblyName System.Drawing; $b=New-Object Drawing.Bitmap '${path.join(appDir, 'icon.png')}'; $b.GetPixel(64,64).Name`);
 check('icona del sito', pixel === 'ffff4500', pixel);
@@ -224,11 +235,15 @@ const again = await open('localhost:4599', 20000);
 check('riapertura', !!again, facts());
 check('accesso conservato alla riapertura', await again?.shows(`document.cookie.includes('sessione')`, 5000));
 stopIfFailed();
+check('aggiornamento con un\'app aperta', (await run(setup, ['--quiet'])) === 0 && fs.existsSync(exe) && (await targets()).length === 1);
 check('non si rimuove mentre è aperta', (await Promise.race([run(exe, ['--remove', 'prova-uno']), sleep(3000).then(() => 'dialogo')])) !== 0 && fs.existsSync(links[1]));
 ps(`Get-Process argos | Stop-Process -Force`);
 await sleep(4000);
 check('rimozione', (await run(exe, ['--remove', 'prova-uno'])) === 0);
 check('nessun residuo', !fs.existsSync(appDir) && links.every((l) => !fs.existsSync(l)));
+check('nessuna copia vecchia dopo un aggiornamento', (await run(setup, ['--quiet'])) === 0 && fs.readdirSync(path.dirname(exe)).join() === 'argos.exe', fs.readdirSync(path.dirname(exe)).join());
+check('disinstallazione', (await run(exe, ['--uninstall', '--quiet'])) === 0);
+check('Argos rimosso', !fs.existsSync(path.dirname(exe)) && own.every((l) => !fs.existsSync(l)) && ps(`Test-Path '${uninstallKey}'`) === 'False');
 server.close();
 server.closeAllConnections();
 console.log(failed ? `${failed} prove non riuscite` : 'Tutto a posto');

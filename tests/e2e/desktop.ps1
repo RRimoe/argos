@@ -4,7 +4,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 $A = [Windows.Automation.AutomationElement]
 $children = [Windows.Automation.TreeScope]::Children
 $descendants = [Windows.Automation.TreeScope]::Descendants
-$ids = @(Get-Process argos, msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object Id)
+$ids = @(Get-Process argos*, msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object Id)
 $windows = @($A::RootElement.FindAll($children, [Windows.Automation.Condition]::TrueCondition) |
   Where-Object { $ids -contains $_.Current.ProcessId })
 
@@ -62,6 +62,12 @@ switch ($Action) {
     if (-not $dialog) { 'nessun dialogo'; exit }
     [void][Win]::PostMessage([IntPtr]$dialog.Current.NativeWindowHandle, 0x0010, [IntPtr]0, [IntPtr]0) # WM_CLOSE
     'ok'
+  }
+  'yes' {
+    $dialog = WaitFor { Dialog }
+    if (-not $dialog) { 'nessun dialogo'; exit }
+    Send $dialog 0x0111 6 # WM_COMMAND, Sì
+    "ok $($dialog.Current.Name)"
   }
   'save' {
     $dialog = WaitFor { Dialog }

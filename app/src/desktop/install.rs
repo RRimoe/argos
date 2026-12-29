@@ -1,7 +1,7 @@
 //! Una piattaforma come app di Windows: collegamenti, icona e voce in
 //! «App installate».
 
-use super::{icon, store, Result};
+use super::{icon, setup, store, Result};
 use argos_core::config::Platform;
 use std::path::{Path, PathBuf};
 use windows::{
@@ -24,7 +24,7 @@ use windows::{
 };
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
-const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+pub const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 
 /// Identità dell'app nella barra delle applicazioni: tiene separate le icone.
 pub fn app_user_model_id(id: &str) -> String {
@@ -60,10 +60,8 @@ pub fn install(p: &Platform) -> Result<()> {
     if let Some(old) = previous.filter(|old| old.name != p.name) {
         remove_shortcuts(&old.name)?;
     }
-    let exe = std::env::current_exe()?;
-    for link in shortcuts(&p.name)? {
-        create_shortcut(&link, &exe, p, &dir.join("icon.ico"))?;
-    }
+    let exe = setup::exe()?;
+    create_shortcuts(&p.name, &exe, &format!("--app {}", p.id), &dir.join("icon.ico"), &app_user_model_id(&p.id))?;
     register(p, &exe, &dir)
 }
 
@@ -81,7 +79,7 @@ pub fn remove(id: &str) -> Result<()> {
     Ok(())
 }
 
-fn remove_shortcuts(name: &str) -> Result<()> {
+pub fn remove_shortcuts(name: &str) -> Result<()> {
     for link in shortcuts(name)? {
         if link.exists() {
             std::fs::remove_file(link)?;
@@ -103,16 +101,24 @@ fn register(p: &Platform, exe: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn create_shortcut(link: &Path, exe: &Path, p: &Platform, icon: &Path) -> Result<()> {
+/// Collegamenti nel menu Start e sul desktop.
+pub fn create_shortcuts(name: &str, exe: &Path, args: &str, icon: &Path, identity: &str) -> Result<()> {
+    for link in shortcuts(name)? {
+        create_shortcut(&link, name, exe, args, icon, identity)?;
+    }
+    Ok(())
+}
+
+fn create_shortcut(link: &Path, name: &str, exe: &Path, args: &str, icon: &Path, identity: &str) -> Result<()> {
     unsafe {
         // Se COM è già attivo su questo thread va bene così.
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         shell.SetPath(&HSTRING::from(exe))?;
-        shell.SetArguments(&HSTRING::from(format!("--app {}", p.id)))?;
-        shell.SetDescription(&HSTRING::from(&p.name))?;
+        shell.SetArguments(&HSTRING::from(args))?;
+        shell.SetDescription(&HSTRING::from(name))?;
         shell.SetIconLocation(&HSTRING::from(icon), 0)?;
-        set_string(&shell.cast()?, &PKEY_AppUserModel_ID, &app_user_model_id(&p.id))?;
+        set_string(&shell.cast()?, &PKEY_AppUserModel_ID, identity)?;
         shell.cast::<IPersistFile>()?.Save(&HSTRING::from(link), true)?;
     }
     Ok(())
