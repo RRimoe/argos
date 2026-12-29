@@ -66,8 +66,9 @@ switch ($Action) {
   'yes' {
     $dialog = WaitFor { Dialog }
     if (-not $dialog) { 'nessun dialogo'; exit }
+    $title = $dialog.Current.Name
     Send $dialog 0x0111 6 # WM_COMMAND, Sì
-    "ok $($dialog.Current.Name)"
+    "ok $title"
   }
   'save' {
     $dialog = WaitFor { Dialog }
