@@ -23,9 +23,8 @@ jobs:
         run: npx -y @tauri-apps/cli@2.13.1 build
       - name: Prova sull'app installata
         working-directory: tests/e2e
-        run: |
-          npm install --no-save --no-audit --no-fund playwright-core@1
-          node run.mjs
+        timeout-minutes: 8
+        run: node run.mjs
       # Una bozza privata, sostituita a ogni build: non pesa sullo spazio degli
       # artifact e non crea tag.
       - name: Bozza con l'installer

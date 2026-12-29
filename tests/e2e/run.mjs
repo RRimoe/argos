@@ -1,10 +1,10 @@
 // Prova l'installer vero su Windows: installa Argos, crea un'app da un file di
-// configurazione, apre la finestra e salva file veri passando dai dialoghi.
+// configurazione, apre le finestre e salva file veri passando dai dialoghi.
+// Usa il protocollo DevTools senza Playwright, che gestirebbe da sé i download.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
 
 const OUT = path.resolve('out');
 fs.rmSync(OUT, { recursive: true, force: true });
@@ -14,47 +14,61 @@ const appDir = path.join(local, 'ArgosData', 'apps', 'prova-uno');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 function check(name, ok, detail = '') {
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
-  if (!ok) failed += 1;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` [${detail}]`}`);
+  if (!ok) { failed += 1; shot(`errore-${failed}`); }
 }
-async function until(fn, ms = 20000) {
+async function until(fn, ms = 15000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
     const v = await fn();
     if (v) return v;
   }
   return false;
 }
-function ps(script) {
-  const r = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' });
-  return (r.stdout + r.stderr).trim();
-}
-// Scrive il percorso nel dialogo aperto, qualunque sia la lingua, e conferma.
-async function fillDialog(file, { overwrite = false } = {}) {
-  const title = await until(() => ps(`Add-Type @"
-using System; using System.Text; using System.Runtime.InteropServices;
-public class W { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-[DllImport("user32.dll")] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-[DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n); }
-"@
-$h=[W]::GetForegroundWindow(); $c=New-Object Text.StringBuilder 99; [void][W]::GetClassName($h,$c,99)
-if ($c.ToString() -eq '#32770') { $t=New-Object Text.StringBuilder 99; [void][W]::GetWindowText($h,$t,99); $t.ToString() }`));
-  await sleep(800);
-  shot('dialogo-' + path.basename(file));
-  const keys = overwrite ? `Start-Sleep -Milliseconds 1500; $s.SendKeys('%y')` : '';
-  ps(`$s=New-Object -ComObject WScript.Shell; $s.SendKeys('^a'); $s.SendKeys('${file}'); Start-Sleep -Milliseconds 400; $s.SendKeys('{ENTER}'); ${keys}`);
-  return title;
-}
-function shot(name) {
-  ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds
-$i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.join(OUT, name)}.png')`);
+const output = (r) => (r.stdout + r.stderr).trim();
+const ps = (script) => output(spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }));
+const desktop = (action, file = '') =>
+  output(spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'desktop.ps1', action, file], { encoding: 'utf8' }));
+const shot = (name) => desktop('shot', path.join(OUT, `${name}.png`));
+const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '(manca)');
+const run = (file, args) => new Promise((r) => spawn(file, args).on('exit', r).on('error', r));
+
+// ---- DevTools ----
+const targets = () => fetch('http://127.0.0.1:9333/json/list').then((r) => r.json())
+  .then((l) => l.filter((t) => t.type === 'page')).catch(() => []);
+async function open(match, ms = 30000) {
+  const target = await until(async () => (await targets()).find((t) => t.url.includes(match)), ms);
+  if (!target) return null;
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r, e) => { ws.onopen = r; ws.onerror = e; });
+  let next = 0;
+  const waiting = new Map();
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data); waiting.get(m.id)?.(m); };
+  const send = (method, params = {}) => new Promise((r) => { next += 1; waiting.set(next, r); ws.send(JSON.stringify({ id: next, method, params })); });
+  const evaluate = async (expression) => {
+    const { result } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    return result?.exceptionDetails ? `errore: ${result.exceptionDetails.exception?.description}` : result?.result?.value;
+  };
+  return {
+    id: target.id,
+    evaluate,
+    // Un clic vero, con il gesto dell'utente che i browser richiedono.
+    async click(selector) {
+      const { x, y } = await evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    },
+    shows: (condition, ms) => until(() => evaluate(condition).then((v) => v === true), ms),
+  };
 }
 
-const icon = fs.readFileSync('../../app/icons/128x128.png');
+// ---- Piattaforma di prova ----
+desktop('icon', path.join(OUT, 'icona.png'));
+const icon = fs.readFileSync('out/icona.png');
 const page = `<!doctype html><title>Prova uno</title><link rel=manifest href=/m.json><h1>Piattaforma di prova</h1>
 <a id=win href=/ target=_blank rel=noopener>Nuova finestra</a> <a id=att href=/file target=_blank>Allegato</a>
-<a id=ext href=http://127.0.0.1:4599/esterno target=_blank>Esterno</a>
+<a id=ext href=http://127.0.0.1:4599/esterno target=_blank>Esterno</a> <button id=print>Stampa</button>
 <button id=dl>Scarica</button> <button id=pick>Salva</button> <button id=again>Salva ancora</button><p id=log></p>
 <script>
+print.onclick=()=>{const w=open('','_blank','width=500,height=400');w.document.write('<title>Stampa</title>pronta')};
 dl.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['scaricato']));a.download='rapporto.csv';a.click()};
 let h; const w=async t=>{const s=await h.createWritable();await s.write(t);await s.close();log.textContent=t};
 pick.onclick=async()=>{try{h=await showSaveFilePicker({suggestedName:'doc.txt'});await w('primo')}catch(e){log.textContent=e}};
@@ -73,9 +87,10 @@ const server = http.createServer((req, res) => {
   res.end(page);
 }).listen(4599);
 
-const setup = fs.readdirSync('../../target/release/bundle/nsis').find((f) => f.endsWith('.exe'));
-const run = (file, args) => new Promise((r) => spawn(file, args).on('exit', r).on('error', r));
-check('installer', (await run(path.resolve('../../target/release/bundle/nsis', setup), ['/S'])) === 0);
+// ---- Installazione ----
+const bundle = '../../target/release/bundle/nsis';
+const setup = path.resolve(bundle, fs.readdirSync(bundle).find((f) => f.endsWith('.exe')));
+check('installer', (await run(setup, ['/S'])) === 0);
 const exe = path.join(local, 'Argos', 'argos.exe');
 check('Argos installato', fs.existsSync(exe), exe);
 
@@ -83,11 +98,11 @@ fs.writeFileSync('out/prova.argos', 'Prova uno = http://localhost:4599\n');
 check('app creata dal file', (await run(exe, ['--install', path.resolve('out/prova.argos')])) === 0);
 const links = [path.join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs/Prova uno.lnk'), path.join(process.env.USERPROFILE, 'Desktop/Prova uno.lnk')];
 check('collegamenti', links.every((l) => fs.existsSync(l)), links.join());
-check('icona del sito', fs.existsSync(path.join(appDir, 'icon.ico')));
+const pixel = ps(`Add-Type -AssemblyName System.Drawing; $b=New-Object Drawing.Bitmap '${path.join(appDir, 'icon.png')}'; $b.GetPixel(64,64).Name`);
+check('icona del sito', pixel === 'ffff4500', pixel);
 const aumid = ps(`(Get-StartApps | Where-Object Name -eq 'Prova uno').AppID`);
 check('identità separata', aumid === 'Argos.App.prova-uno', aumid);
-const UNINSTALL = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Argos.prova-uno';
-check('voce in App installate', ps(`(Get-ItemProperty '${UNINSTALL}').DisplayName`) === 'Prova uno');
+check('voce in App installate', ps(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Argos.prova-uno').DisplayName`) === 'Prova uno');
 
 // Porta di controllo per la prova. La variabile d'ambiente di WebView2 non vale
 // per i processi elevati come quelli di GitHub Actions: serve la policy.
@@ -95,96 +110,84 @@ for (const hive of ['HKLM', 'HKCU']) {
   const key = `${hive}:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`;
   ps(`New-Item '${key}' -Force | Out-Null; Set-ItemProperty '${key}' 'argos.exe' '--remote-debugging-port=9333'`);
 }
-const connect = () => until(() => chromium.connectOverCDP('http://127.0.0.1:9333', { timeout: 5000 }).catch(() => null), 30000);
+ps(`New-Item 'HKLM:\\Software\\Policies\\Microsoft\\Edge' -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty 'HKLM:\\Software\\Policies\\Microsoft\\Edge' HideFirstRunExperience 1 -Type DWord`);
 
-// Finestra di gestione, aperta con il file come da un doppio clic.
+// ---- Finestra di gestione, aperta con il file come da un doppio clic ----
 const manager = spawn(exe, [path.resolve('out/prova.argos')]);
-const managed = await connect();
-check('gestione aperta', !!managed);
-if (managed) {
-  const ui = await until(() => managed.contexts()[0].pages().find((p) => p.url().includes('tauri')));
-  const seen = await ui.waitForSelector('#review:not([hidden])', { timeout: 10000 }).catch(() => null);
-  check('file proposto', !!seen);
-  if (!seen) {
-    console.log(ui.url(), await ui.evaluate(async () => {
-      const wait = (p) => Promise.race([p, new Promise((r) => setTimeout(r, 4000, 'nessuna risposta'))]).then(JSON.stringify, (e) => `errore ${e}`);
-      const out = { tauri: typeof window.__TAURI__, main: typeof refresh };
-      for (const c of ['installed', 'startup_config']) out[c] = await wait(window.__TAURI_INTERNALS__.invoke(c));
-      return JSON.stringify(out);
-    }).catch(String));
-    ui.on('console', (m) => console.log('console:', m.text()));
-    ui.on('pageerror', (e) => console.log('pagina:', e.message));
-    await ui.reload().catch(() => {});
-    await sleep(3000);
-  } else {
-    shot('gestione');
-    await ui.click('#confirm');
-    check('installa dalla finestra', await ui.waitForSelector('#message:not([hidden]):not(.bad)', { timeout: 20000 }).catch(() => null));
-    check('elenco delle app', (await ui.textContent('#list')).includes('Prova uno'));
-  }
-  shot('gestione-dopo');
-  await managed.close().catch(() => {});
-}
+const ui = await open('tauri.localhost');
+check('gestione aperta', !!ui);
+check('file proposto', await ui?.shows(`!document.querySelector('#review').hidden`));
+shot('gestione');
+await ui?.click('#confirm');
+check('installa dalla finestra', await ui?.shows(`document.querySelector('#message').textContent.startsWith('Fatto')`), await ui?.evaluate('document.body.innerText'));
+check('elenco delle app', await ui?.shows(`document.querySelector('#list').innerText.includes('Prova uno')`));
+shot('gestione-dopo');
 manager.kill();
-await sleep(3000);
+await until(async () => (await targets()).length === 0);
+await sleep(2000);
 
-// Dal collegamento, come farebbe una persona.
+// ---- Piattaforma, dal collegamento come farebbe una persona ----
 ps(`Start-Process '${links[1]}'`);
-const browser = await connect();
-if (!browser) {
-  shot('errore');
-  check('finestra aperta', false);
-  console.log(ps(`Get-CimInstance Win32_Process | Where-Object Name -match 'argos|webview2' | ForEach-Object { $_.Name + ' ' + $_.CommandLine.Substring(0, [Math]::Min(600, $_.CommandLine.Length)) }`));
-  console.log(ps(`Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message`));
-  ps(`Get-Process argos -ErrorAction SilentlyContinue | Stop-Process -Force`);
-  const direct = spawnSync(exe, ['--app', 'prova-uno'], { encoding: 'utf8', timeout: 15000 });
-  console.log('diretto:', direct.status, direct.signal, direct.stdout, direct.stderr);
-  process.exit(1);
-}
-const context = browser.contexts()[0];
-const pages = () => context.pages();
-const first = await until(() => pages().find((p) => p.url().startsWith('http://localhost:4599')));
+const first = await open('localhost:4599');
 check('piattaforma caricata', !!first);
-check('si comporta come app installata', await first.evaluate(() =>
-  matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: browser)').matches));
-const ipc = await first.evaluate(() => window.__TAURI_INTERNALS__?.invoke('installed').then(() => 'concesso', (e) => String(e)) ?? 'assente');
-check('nessun comando per le pagine', ipc !== 'concesso', ipc);
+if (!first) process.exit(1);
+check('si comporta come app installata', await first.evaluate(`matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: browser)').matches`));
+const ipc = await first.evaluate(`window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke('installed').then(() => 'concesso', (e) => 'negato: ' + e) : 'assente'`);
+check('nessun comando per le pagine', /^(negato|assente)/.test(ipc), ipc);
 
+await first.evaluate(`document.cookie = 'sessione=attiva;max-age=9999'`);
+
+const shown = () => desktop('windows').split(/\r?\n/).filter((l) => l && !l.startsWith('#32770'));
 await first.click('#win');
-check('nuova finestra', await until(() => pages().length === 2), String(pages().length));
-await sleep(1500);
+check('nuova finestra', await until(() => shown().length === 2), shown().join(' / '));
+const second = await until(async () => (await targets()).find((t) => t.id !== first.id && t.url.includes('4599')));
+check('stessa piattaforma nella nuova finestra', !!second, JSON.stringify((await targets()).map((t) => t.url)));
 shot('due-finestre');
-for (const p of pages()) if (p !== first) await p.close().catch(() => {});
-await sleep(1000);
-
-await first.click('#ext');
-check('sito esterno nel browser di sistema', await until(() => external > 0));
-check('sito esterno non in Argos', pages().every((p) => !p.url().includes('127.0.0.1')));
-await sleep(3000);
-ps(`Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Stop-Process -Force; $s=New-Object -ComObject WScript.Shell; [void]$s.AppActivate('Prova uno')`);
-await sleep(1000);
+await first.click('#print');
+check('finestra di stampa', await until(() => shown().some((l) => l.endsWith('|Stampa'))), shown().join(' / '));
+for (const t of await targets()) if (t.id !== first.id) await fetch(`http://127.0.0.1:9333/json/close/${t.id}`);
+check('le finestre in più si chiudono', await until(() => shown().length === 1), shown().join(' / '));
 
 const csv = path.join(OUT, 'rapporto.csv');
 fs.writeFileSync(csv, 'vecchio contenuto più lungo');
 await first.click('#dl');
-check('dialogo di salvataggio', await fillDialog(csv, { overwrite: true }));
-check('download sul file esistente', await until(() => fs.readFileSync(csv, 'utf8') === 'scaricato'), fs.readFileSync(csv, 'utf8'));
+await sleep(1500);
+shot('salva-con-nome');
+let said = desktop('save', csv);
+check('dialogo di salvataggio', said === 'ok Salva con nome', said);
+check('download sul file esistente', await until(() => read(csv) === 'scaricato'), read(csv));
+check('cartella ricordata', read(path.join(appDir, 'last-folder')) === OUT, read(path.join(appDir, 'last-folder')));
 
 const att = path.join(OUT, 'allegato.txt');
 await first.click('#att');
-await fillDialog(att);
-check('allegato in nuova finestra', await until(() => fs.existsSync(att) && fs.readFileSync(att, 'utf8') === 'allegato'));
-check('nessuna finestra vuota', await until(() => pages().length === 1), String(pages().length));
+said = desktop('save', att);
+check('allegato in nuova finestra', await until(() => read(att) === 'allegato'), said);
+check('nessuna finestra vuota', await until(() => shown().length === 1), shown().join(' / '));
 
 const doc = path.join(OUT, 'doc.txt');
 await first.click('#pick');
-await fillDialog(doc);
-check('salva con nome dalla pagina', await until(() => fs.existsSync(doc) && fs.readFileSync(doc, 'utf8') === 'primo'), await first.textContent('#log'));
+said = desktop('save', doc);
+check('salva con nome dalla pagina', await until(() => read(doc) === 'primo'), `${said}; ${await first.evaluate('log.textContent')}`);
 await first.click('#again');
-check('secondo salvataggio senza domande', await until(() => fs.readFileSync(doc, 'utf8') === 'secondo', 8000), await first.textContent('#log'));
+check('secondo salvataggio senza domande', await until(() => read(doc) === 'secondo', 8000), await first.evaluate('log.textContent'));
 shot('finale');
 
-ps(`Get-Process argos -ErrorAction SilentlyContinue | Stop-Process -Force`);
+await first.click('#ext');
+check('sito esterno nel browser di sistema', await until(() => external > 0));
+check('sito esterno non in Argos', (await targets()).every((t) => !t.url.includes('127.0.0.1')));
+
+// ---- Accesso che resta, e rimozione ----
+const quit = async () => {
+  ps(`Get-Process argos -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }`);
+  await until(async () => (await targets()).length === 0);
+  await sleep(3000);
+};
+await quit();
+ps(`Start-Process '${links[1]}'`);
+const again = await open('localhost:4599');
+check('accesso conservato alla riapertura', await again?.evaluate(`document.cookie.includes('sessione')`));
+check('non si rimuove mentre è aperta', (await Promise.race([run(exe, ['--remove', 'prova-uno']), sleep(3000).then(() => 'dialogo')])) !== 0 && fs.existsSync(links[1]));
+ps(`Get-Process argos | Stop-Process -Force`);
 await sleep(4000);
 check('rimozione', (await run(exe, ['--remove', 'prova-uno'])) === 0);
 check('nessun residuo', !fs.existsSync(appDir) && links.every((l) => !fs.existsSync(l)));
