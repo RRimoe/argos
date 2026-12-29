@@ -36,7 +36,7 @@ jobs:
           gh release view $version *> $null
           if ($LASTEXITCODE -eq 0) { "La release $version esiste già"; exit 0 }
           git log -1 --format=%b | Where-Object { $_ -notmatch '^(Co-Authored-By|Claude-Session):' } | Set-Content notes.md
-          gh release create $version --target ${{ github.sha }} --title $version --notes-file notes.md (Get-ChildItem target/release/bundle/nsis/*.exe).FullName
+          gh release create $version --target ${{ github.sha }} --title $version --notes-file notes.md (Get-ChildItem target/release/bundle/nsis/*.exe).FullName examples/modello.json
       # Le schermate servono solo a capire cosa non va.
       - name: Schermate della prova
         if: failure() && github.event_name == 'push'

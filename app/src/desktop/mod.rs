@@ -1,5 +1,5 @@
 //! Argos su Windows. Lo stesso eseguibile fa due cose:
-//! - senza opzioni (o con un file `.argos`) apre la gestione delle app;
+//! - senza opzioni (o con un file di configurazione) apre la gestione delle app;
 //! - con `--app <id>` apre una piattaforma installata.
 
 mod icon;

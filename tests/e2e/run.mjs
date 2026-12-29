@@ -75,7 +75,7 @@ const page = `<!doctype html><title>Prova uno</title><link rel=manifest href=/m.
 <a id=ext href=http://127.0.0.1:4599/esterno target=_blank>Esterno</a> <button id=stampa>Stampa</button>
 <button id=dl>Scarica</button> <button id=pick>Salva</button> <button id=again>Salva ancora</button><p id=log></p>
 <script>
-stampa.onclick=()=>{const w=open('','_blank','width=500,height=400');w.document.write('<title>Stampa</title>pronta')};
+stampa.onclick=()=>{const w=window.stampaAperta=open('','_blank','width=500,height=400');w.document.write('<title>Stampa</title>pronta')};
 dl.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['scaricato']));a.download='rapporto.csv';a.click()};
 let h; const w=async t=>{const s=await h.createWritable();await s.write(t);await s.close();log.textContent=t};
 pick.onclick=async()=>{try{h=await showSaveFilePicker({suggestedName:'doc.txt'});await w('primo')}catch(e){log.textContent=e}};
@@ -101,8 +101,8 @@ check('installer', (await run(setup, ['/S'])) === 0);
 const exe = path.join(local, 'Argos', 'argos.exe');
 check('Argos installato', fs.existsSync(exe), exe);
 
-fs.writeFileSync('out/prova.argos', 'Prova uno = http://localhost:4599\n');
-check('app creata dal file', (await run(exe, ['--install', path.resolve('out/prova.argos')])) === 0);
+fs.writeFileSync('out/prova.json', JSON.stringify({ piattaforme: [{ nome: 'Prova uno', url: 'http://localhost:4599' }, { nome: '', url: '' }] }));
+check('app creata dal file', (await run(exe, ['--install', path.resolve('out/prova.json')])) === 0);
 const links = [path.join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs/Prova uno.lnk'), path.join(process.env.USERPROFILE, 'Desktop/Prova uno.lnk')];
 check('collegamenti', links.every((l) => fs.existsSync(l)), links.join());
 const pixel = ps(`Add-Type -AssemblyName System.Drawing; $b=New-Object Drawing.Bitmap '${path.join(appDir, 'icon.png')}'; $b.GetPixel(64,64).Name`);
@@ -120,8 +120,8 @@ for (const hive of ['HKLM', 'HKCU']) {
   ps(`New-Item '${key}' -Force | Out-Null; Set-ItemProperty '${key}' 'argos.exe' '--remote-debugging-port=9333'`);
 }
 
-// ---- Finestra di gestione, aperta con il file come da un doppio clic ----
-const manager = spawn(exe, [path.resolve('out/prova.argos')]);
+// ---- Finestra di gestione, aperta con il file come trascinandolo sull'icona ----
+const manager = spawn(exe, [path.resolve('out/prova.json')]);
 const ui = await open('tauri.localhost');
 check('gestione aperta', !!ui);
 check('file proposto', await ui?.shows(`!document.querySelector('#review').hidden`));
@@ -177,6 +177,8 @@ shot('due-finestre');
 console.log('registro:', read(path.join(appDir, 'argos.log')), '| tutte le finestre:', desktop('windows'));
 await first.click('#stampa');
 check('finestra di stampa', await until(() => shown().some((l) => l === 'Stampa')), shown().join(' / '));
+await first.evaluate('stampaAperta.close()');
+check('la pagina può chiudere una sua finestra', await until(() => !shown().includes('Stampa') && shown().length === 2), shown().join(' / '));
 check('le finestre in più si chiudono', await closeOthers(), shown().join(' / '));
 
 stopIfFailed();

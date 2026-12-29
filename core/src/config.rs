@@ -1,4 +1,4 @@
-//! File di configurazione: una riga per piattaforma, `Nome = indirizzo`.
+//! File di configurazione: un JSON con l'elenco delle piattaforme.
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -15,19 +15,30 @@ pub struct Platform {
     pub extra_hosts: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigError {
-    pub line: usize,
-    pub message: String,
+/// Il file come lo scrive una persona.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    piattaforme: Vec<Entry>,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Entry {
+    #[serde(default)]
+    nome: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    altri_domini: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError(String);
 
 impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.line == 0 {
-            f.write_str(&self.message)
-        } else {
-            write!(f, "Riga {}: {}", self.line, self.message)
-        }
+        f.write_str(&self.0)
     }
 }
 
@@ -84,33 +95,43 @@ fn parse_address(text: &str) -> Result<Url, String> {
 }
 
 pub fn parse(text: &str) -> Result<Vec<Platform>, ConfigError> {
+    let file: File = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| {
+        ConfigError(if e.is_data() {
+            format!("Riga {}: struttura non valida ({e})", e.line())
+        } else {
+            format!("Riga {}: il file non è un JSON valido, controlla virgole e virgolette", e.line())
+        })
+    })?;
     let mut out: Vec<Platform> = Vec::new();
-    for (i, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
-        let fail = |message: String| ConfigError { line: i + 1, message };
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
+    for (i, entry) in file.piattaforme.into_iter().enumerate() {
+        let (name, address) = (entry.nome.trim(), entry.url.trim());
+        // Voci lasciate in bianco nel modello.
+        if name.is_empty() && address.is_empty() {
             continue;
         }
-        let (name, addresses) = line
-            .split_once('=')
-            .ok_or_else(|| fail("manca il segno = tra nome e indirizzo".into()))?;
-        let name = name.trim();
+        let fail = |message: String| {
+            ConfigError(match name {
+                "" => format!("Piattaforma {}: {message}", i + 1),
+                name => format!("{name}: {message}"),
+            })
+        };
         let id = id_from_name(name);
         if id.is_empty() {
-            return Err(fail("manca il nome della piattaforma".into()));
+            return Err(fail("manca il nome".into()));
         }
         // Il nome diventa quello di un collegamento di Windows.
         if name.chars().count() > 60 || name.contains(|c: char| c.is_control() || r#"\/:*?"<>|"#.contains(c)) {
-            return Err(fail(format!("il nome «{name}» contiene caratteri non ammessi o è troppo lungo")));
+            return Err(fail("il nome contiene caratteri non ammessi o è troppo lungo".into()));
         }
         if out.iter().any(|p| p.id == id) {
-            return Err(fail(format!("«{name}» compare due volte")));
+            return Err(fail("il nome compare due volte".into()));
         }
-        let mut addresses = addresses.split_whitespace();
-        let first = addresses.next().ok_or_else(|| fail("manca l'indirizzo".into()))?;
-        let url = parse_address(first).map_err(fail)?;
+        if address.is_empty() {
+            return Err(fail("manca l'indirizzo".into()));
+        }
+        let url = parse_address(address).map_err(fail)?;
         let mut extra_hosts = Vec::new();
-        for extra in addresses {
+        for extra in entry.altri_domini.iter().map(|d| d.trim()).filter(|d| !d.is_empty()) {
             let host = parse_address(extra).map_err(fail)?.host_str().unwrap_or_default().to_string();
             if !extra_hosts.contains(&host) {
                 extra_hosts.push(host);
@@ -119,7 +140,7 @@ pub fn parse(text: &str) -> Result<Vec<Platform>, ConfigError> {
         out.push(Platform { id, name: name.to_string(), url, extra_hosts });
     }
     if out.is_empty() {
-        return Err(ConfigError { line: 0, message: "Il file non contiene nessuna piattaforma".into() });
+        return Err(ConfigError("Il file non contiene ancora nessuna piattaforma.".into()));
     }
     Ok(out)
 }
@@ -128,38 +149,58 @@ pub fn parse(text: &str) -> Result<Vec<Platform>, ConfigError> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn reads_the_example() {
-        let list = parse(include_str!("../../examples/esempio.argos")).unwrap();
-        assert_eq!(list.len(), 3);
-        assert_eq!(list[1].id, "magazzino");
-        assert_eq!(list[1].url.as_str(), "https://magazzino.example.com/app");
-        assert_eq!(list[2].extra_hosts, ["documenti.example.net"]);
+    fn one(name: &str, url: &str) -> Result<Vec<Platform>, ConfigError> {
+        parse(&serde_json::json!({ "piattaforme": [{ "nome": name, "url": url }] }).to_string())
     }
 
     #[test]
-    fn accepts_bom_crlf_and_equals_in_the_address() {
-        let list = parse("\u{feff}Uno.due = https://a.example/?x=1\r\n\r\n").unwrap();
+    fn reads_the_example() {
+        let list = parse(include_str!("../../examples/esempio.json")).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "posta");
+        assert_eq!(list[1].url.as_str(), "https://magazzino.example.com/app");
+        assert_eq!(list[1].extra_hosts, ["documenti.example.net"]);
+    }
+
+    #[test]
+    fn the_blank_template_is_valid_but_empty() {
+        let e = parse(include_str!("../../examples/modello.json")).unwrap_err();
+        assert_eq!(e.to_string(), "Il file non contiene ancora nessuna piattaforma.");
+    }
+
+    #[test]
+    fn accepts_bom_crlf_and_blank_entries() {
+        let text = "\u{feff}{\"piattaforme\":[\r\n{\"nome\":\"\",\"url\":\"\"},{\"nome\":\"Uno.due\",\"url\":\"https://a.example/?x=1\",\"altriDomini\":[\"\"]}]}";
+        let list = parse(text).unwrap();
+        assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, "uno-due");
         assert_eq!(list[0].url.query(), Some("x=1"));
     }
 
     #[test]
-    fn rejects_unsafe_lines_and_says_where() {
-        for (text, line) in [
-            ("A = http://a.example", 1),
-            ("\nA = file:///c:/x", 2),
-            ("A = javascript:alert(1)", 1),
-            ("A = https://u:p@a.example", 1),
-            ("A https://a.example", 1),
-            ("A =", 1),
-            ("..\\x = https://a.example", 1),
-            ("A = https://a.example\na = https://b.example", 2),
+    fn rejects_unsafe_entries() {
+        for (name, url) in [
+            ("A", "http://a.example"),
+            ("A", "file:///c:/x"),
+            ("A", "javascript:alert(1)"),
+            ("A", "https://u:p@a.example"),
+            ("A", "a.example"),
+            ("A", ""),
+            ("", "https://a.example"),
+            ("..\\x", "https://a.example"),
         ] {
-            assert_eq!(parse(text).unwrap_err().line, line, "{text}");
+            assert!(one(name, url).is_err(), "{name} {url}");
         }
-        assert!(parse("# solo commenti").is_err());
-        assert!(parse("Prova = http://localhost:3000").is_ok());
+        assert!(one("Prova", "http://localhost:3000").is_ok());
+    }
+
+    #[test]
+    fn errors_say_where() {
+        let message = |t: &str| parse(t).unwrap_err().to_string();
+        assert!(message("{\n\"piattaforme\": [\n{\"nome\": \"A\" \"url\": \"\"}]}").starts_with("Riga 3: il file non è un JSON"));
+        assert!(message("{\"piattaforme\":[{\"name\":\"A\"}]}").contains("struttura non valida"));
+        let twice = "{\"piattaforme\":[{\"nome\":\"A\",\"url\":\"https://a.example\"},{\"nome\":\"a\",\"url\":\"https://b.example\"}]}";
+        assert_eq!(message(twice), "a: il nome compare due volte");
     }
 
     #[test]

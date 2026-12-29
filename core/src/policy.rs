@@ -58,8 +58,9 @@ mod tests {
     use super::*;
     use Destination::*;
 
-    fn check(config: &str, cases: &[(&str, Destination)]) {
-        let p = crate::config::parse(config).unwrap().remove(0);
+    fn check(url: &str, extra: &[&str], cases: &[(&str, Destination)]) {
+        let config = serde_json::json!({ "piattaforme": [{ "nome": "P", "url": url, "altriDomini": extra }] });
+        let p = crate::config::parse(&config.to_string()).unwrap().remove(0);
         for (url, want) in cases {
             assert_eq!(p.destination(&Url::parse(url).unwrap()), *want, "{url}");
         }
@@ -68,7 +69,8 @@ mod tests {
     #[test]
     fn only_own_domains_stay_inside() {
         check(
-            "P = https://app.example.com https://files.example.net",
+            "https://app.example.com",
+            &["https://files.example.net"],
             &[
                 ("https://app.example.com/x", Inside),
                 ("https://sim.app.example.com/", Inside),
@@ -93,7 +95,8 @@ mod tests {
     #[test]
     fn local_development() {
         check(
-            "P = http://localhost:3000",
+            "http://localhost:3000",
+            &[],
             &[("http://localhost:3000/a", Inside), ("http://127.0.0.1/", System)],
         );
     }

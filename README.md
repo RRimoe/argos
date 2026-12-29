@@ -7,18 +7,24 @@ piattaforme non vanno modificate.
 ## Uso
 
 1. Installa Argos.
-2. Scrivi un file `.argos` con una riga per piattaforma
-   ([esempio](examples/esempio.argos)):
+2. Compila il [modello](examples/modello.json) con nome e indirizzo di ogni
+   piattaforma. Le voci vuote vengono saltate.
 
-   ```
-   Posta = https://posta.example.com
+   ```json
+   {
+     "piattaforme": [
+       { "nome": "Posta", "url": "https://posta.example.com" }
+     ]
+   }
    ```
 
-3. Aprilo con un doppio clic e premi **Installa**.
+   `altriDomini` è facoltativo: elenca altri indirizzi della stessa piattaforma
+   che devono restare in Argos ([esempio](examples/esempio.json)).
+3. Apri Argos, premi **Carica configurazione** e poi **Installa**.
 
 Ogni app compare sul desktop, nel menu Start e in «App installate», da dove si
 può rimuovere. Ricaricando il file, le app si aggiornano. Per installare senza
-finestre: `argos.exe --install file.argos`.
+finestre: `argos.exe --install file.json`.
 
 ## Cosa fa una piattaforma dentro Argos
 
@@ -30,7 +36,7 @@ finestre: `argos.exe --install file.argos`.
   piattaforma ne aprono una vera, con lo stesso accesso. La pagina risulta
   installata (`display-mode: standalone`).
 - **Siti esterni:** si aprono nel browser di sistema. Restano in Argos il
-  dominio indicato, i suoi sottodomini e quelli aggiunti sulla stessa riga.
+  dominio indicato, i suoi sottodomini e quelli in `altriDomini`.
 - **Sicurezza:** le pagine non possono chiamare comandi di Argos né leggere file
   che non hai scelto. Sono ammessi solo indirizzi `https`, tranne `localhost`.
 

@@ -16,7 +16,7 @@ use std::{
     rc::Rc,
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
-        Arc,
+        Arc, Mutex,
     },
 };
 use tauri::{
@@ -29,7 +29,7 @@ use tauri_plugin_window_state::StateFlags;
 use url::Url;
 use webview2_com::{
     take_pwstr, DownloadStartingEventHandler, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
-    StateChangedEventHandler,
+    StateChangedEventHandler, WindowCloseRequestedEventHandler,
 };
 use windows::{
     core::{Interface, HSTRING, PWSTR},
@@ -44,13 +44,23 @@ struct Session {
     dir: PathBuf,
     icon: Option<Image<'static>>,
     windows: AtomicU32,
-    /// Download non ancora finiti.
-    downloads: AtomicU32,
+    /// Download non ancora finiti, per finestra.
+    downloads: Mutex<HashMap<String, u32>>,
 }
 
 impl Session {
     fn next_label(&self) -> String {
         format!("w{}", self.windows.fetch_add(1, Ordering::Relaxed))
+    }
+
+    fn download_finished(&self, label: &str) {
+        let mut downloads = self.downloads.lock().unwrap();
+        if let Some(count) = downloads.get_mut(label) {
+            *count -= 1;
+            if *count == 0 {
+                downloads.remove(label);
+            }
+        }
     }
 }
 
@@ -65,7 +75,7 @@ pub fn run(id: &str) -> Result<()> {
     });
     // Vuota: serve solo perché WebView2 non aggiunga «(1)» ai nomi proposti.
     std::fs::create_dir_all(dir.join("downloads"))?;
-    let session = Arc::new(Session { platform, dir, icon, windows: AtomicU32::new(1), downloads: AtomicU32::new(0) });
+    let session = Arc::new(Session { platform, dir, icon, windows: AtomicU32::new(1), downloads: Mutex::default() });
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init({
@@ -173,6 +183,8 @@ fn open_window(
         let (app, session) = (app.clone(), session.clone());
         move |event| {
             if matches!(event, WindowEvent::Destroyed) {
+                // Senza la finestra non arrivano più notizie dei suoi download.
+                session.downloads.lock().unwrap().remove(&label);
                 exit_if_idle(&app, &session);
             }
         }
@@ -245,10 +257,7 @@ fn exit_if_idle(app: &AppHandle, session: &Arc<Session>) {
         // La finestra appena chiusa deve prima sparire dall'elenco.
         std::thread::sleep(std::time::Duration::from_millis(300));
         let visible = app.webview_windows().values().any(|w| w.is_visible().unwrap_or(false));
-        let labels: Vec<_> = app.webview_windows().into_keys().collect();
-        let downloads = session.downloads.load(Ordering::Relaxed);
-        store::log(&session.platform.id, &format!("chiusura: finestre {labels:?}, visibili {visible}, download {downloads}"));
-        if !visible && session.downloads.load(Ordering::Relaxed) == 0 {
+        if !visible && session.downloads.lock().unwrap().is_empty() {
             app.exit(0);
         }
     });
@@ -290,6 +299,17 @@ unsafe fn attach(
         .Profile()?
         .SetDefaultDownloadFolderPath(&HSTRING::from(session.dir.join("downloads").as_path()))?;
 
+    // `window.close()` della pagina, o WebView2 che chiude una finestra nata solo
+    // per scaricare: Tauri toglierebbe il contenuto lasciando la cornice.
+    let closing = window.clone();
+    core.add_WindowCloseRequested(
+        &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+            close_later(closing.app_handle(), closing.label());
+            Ok(())
+        })),
+        &mut token,
+    )?;
+
     let permissions = session.clone();
     core.add_PermissionRequested(
         &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
@@ -330,12 +350,12 @@ unsafe fn attach(
             if only_download {
                 let _ = window.hide();
             }
-            session.downloads.fetch_add(1, Ordering::Relaxed);
+            *session.downloads.lock().unwrap().entry(window.label().into()).or_default() += 1;
             let finished: Rc<dyn Fn()> = {
                 let (window, session, done) = (window.clone(), session.clone(), Cell::new(false));
                 Rc::new(move || {
                     if !done.replace(true) {
-                        session.downloads.fetch_sub(1, Ordering::Relaxed);
+                        session.download_finished(window.label());
                         if only_download {
                             close_later(window.app_handle(), window.label());
                         }

@@ -1,0 +1,10 @@
+{
+  "piattaforme": [
+    { "nome": "Posta", "url": "https://posta.example.com" },
+    {
+      "nome": "Magazzino",
+      "url": "https://magazzino.example.com/app",
+      "altriDomini": ["https://documenti.example.net"]
+    }
+  ]
+}

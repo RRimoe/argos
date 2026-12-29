@@ -59,7 +59,7 @@ fn pick_config(window: tauri::WebviewWindow, pending: State<Pending>) -> Reply<O
     rfd::FileDialog::new()
         .set_parent(&window)
         .set_title("Scegli il file di configurazione")
-        .add_filter("Configurazione Argos", &["argos", "txt"])
+        .add_filter("Configurazione Argos (JSON)", &["json"])
         .add_filter("Tutti i file", &["*"])
         .pick_file()
         .map(|path| load(path, &pending))
@@ -100,7 +100,7 @@ fn focus(app: &AppHandle) {
 pub fn run(file: Option<PathBuf>) -> Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            // Doppio clic su un altro file mentre la finestra è aperta.
+            // Un altro file trascinato sull'icona mentre la finestra è aperta.
             if let Some(path) = args.get(1).filter(|a| !a.starts_with("--")) {
                 *app.state::<StartupFile>().0.lock().unwrap() = Some(PathBuf::from(cwd).join(path));
                 let _ = app.emit_to("manager", "config-file", ());
