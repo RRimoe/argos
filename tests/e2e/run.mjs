@@ -36,6 +36,9 @@ const shot = (name) => desktop('shot', path.join(OUT, `${name}.png`));
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '(manca)');
 const run = (file, args) => new Promise((r) => spawn(file, args).on('exit', r).on('error', r));
 
+const facts = () => [ps(`Get-CimInstance Win32_Process -Filter "Name='argos.exe'" | ForEach-Object { "$($_.ProcessId) $($_.CreationDate.ToString('HH:mm:ss')) thread $($_.ThreadCount) $($_.CommandLine)" }`),
+  read(path.join(appDir, 'argos.log')), desktop('windows'), new Date().toISOString()].join(' | ');
+
 // ---- DevTools ----
 const targets = () => fetch('http://127.0.0.1:9333/json/list').then((r) => r.json())
   .then((l) => l.filter((t) => t.type === 'page')).catch(() => []);
@@ -131,6 +134,15 @@ manager.kill();
 await until(async () => (await targets()).length === 0);
 await sleep(2000);
 
+const quit = async () => {
+  ps(`Get-Process argos -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }`);
+  const gone = await until(() => ps(`@(Get-Process argos -ErrorAction SilentlyContinue).Count`) === '0', 15000);
+  check('chiudendo la finestra Argos finisce', gone, facts());
+};
+ps(`Start-Process '${links[1]}'`);
+await (await open('localhost:4599'))?.shows(`document.readyState === 'complete'`);
+await quit();
+
 // ---- Piattaforma, dal collegamento come farebbe una persona ----
 ps(`Start-Process '${links[1]}'`);
 const first = await open('localhost:4599');
@@ -204,16 +216,9 @@ check('sito esterno nel browser di sistema', await until(() => external > 0));
 check('sito esterno non in Argos', (await targets()).every((t) => !t.url.includes('127.0.0.1')));
 
 // ---- Accesso che resta, e rimozione ----
-const quit = async () => {
-  ps(`Get-Process argos -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }`);
-  const gone = await until(() => ps(`@(Get-Process argos -ErrorAction SilentlyContinue).Count`) === '0', 15000);
-  check('chiudendo la finestra Argos finisce', gone, desktop('windows'));
-};
 await quit();
 ps(`Start-Process '${links[1]}'`);
 const again = await open('localhost:4599', 20000);
-const facts = () => [ps(`Get-Process argos,msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Id) $($_.StartTime.ToString('HH:mm:ss'))" }`),
-  read(path.join(appDir, 'argos.log')), desktop('windows'), new Date().toISOString()].join(' | ');
 check('riapertura', !!again, facts());
 check('accesso conservato alla riapertura', await again?.shows(`document.cookie.includes('sessione')`, 5000));
 stopIfFailed();

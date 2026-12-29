@@ -245,6 +245,9 @@ fn exit_if_idle(app: &AppHandle, session: &Arc<Session>) {
         // La finestra appena chiusa deve prima sparire dall'elenco.
         std::thread::sleep(std::time::Duration::from_millis(300));
         let visible = app.webview_windows().values().any(|w| w.is_visible().unwrap_or(false));
+        let labels: Vec<_> = app.webview_windows().into_keys().collect();
+        let downloads = session.downloads.load(Ordering::Relaxed);
+        store::log(&session.platform.id, &format!("chiusura: finestre {labels:?}, visibili {visible}, download {downloads}"));
         if !visible && session.downloads.load(Ordering::Relaxed) == 0 {
             app.exit(0);
         }
