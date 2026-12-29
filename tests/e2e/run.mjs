@@ -100,17 +100,18 @@ const links = [path.join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Prog
 check('collegamenti', links.every((l) => fs.existsSync(l)), links.join());
 const pixel = ps(`Add-Type -AssemblyName System.Drawing; $b=New-Object Drawing.Bitmap '${path.join(appDir, 'icon.png')}'; $b.GetPixel(64,64).Name`);
 check('icona del sito', pixel === 'ffff4500', pixel);
-const aumid = ps(`(Get-StartApps | Where-Object Name -eq 'Prova uno').AppID`);
+const aumid = await until(() => ps(`(Get-StartApps | Where-Object Name -eq 'Prova uno').AppID`), 30000);
 check('identità separata', aumid === 'Argos.App.prova-uno', aumid);
 check('voce in App installate', ps(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Argos.prova-uno').DisplayName`) === 'Prova uno');
 
 // Porta di controllo per la prova. La variabile d'ambiente di WebView2 non vale
 // per i processi elevati come quelli di GitHub Actions: serve la policy.
+// Prima la chiave madre: New-Item -Force cancella quelle al suo interno.
+ps(`New-Item 'HKLM:\\Software\\Policies\\Microsoft\\Edge' -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty 'HKLM:\\Software\\Policies\\Microsoft\\Edge' HideFirstRunExperience 1 -Type DWord`);
 for (const hive of ['HKLM', 'HKCU']) {
   const key = `${hive}:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`;
   ps(`New-Item '${key}' -Force | Out-Null; Set-ItemProperty '${key}' 'argos.exe' '--remote-debugging-port=9333'`);
 }
-ps(`New-Item 'HKLM:\\Software\\Policies\\Microsoft\\Edge' -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty 'HKLM:\\Software\\Policies\\Microsoft\\Edge' HideFirstRunExperience 1 -Type DWord`);
 
 // ---- Finestra di gestione, aperta con il file come da un doppio clic ----
 const manager = spawn(exe, [path.resolve('out/prova.argos')]);

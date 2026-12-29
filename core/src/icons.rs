@@ -81,7 +81,7 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
         let value = value.trim_start();
         return match value.chars().next()? {
             q @ ('"' | '\'') => value[1..].split(q).next(),
-            _ => value.split(|c: char| c.is_whitespace() || c == '/').next(),
+            _ => value.split_whitespace().next(),
         };
     }
 }
@@ -112,5 +112,7 @@ mod tests {
         assert_eq!(links.manifest.unwrap().path(), "/m.json");
         assert_eq!(links.icons.iter().map(|u| u.as_str()).collect::<Vec<_>>(),
             ["https://a.example/t.png", "https://a.example/f.ico?a=1&b=2"]);
+        let bare = from_html("<link rel=manifest href=/x/m.json>", &base);
+        assert_eq!(bare.manifest.unwrap().path(), "/x/m.json");
     }
 }
