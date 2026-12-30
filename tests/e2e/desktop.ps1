@@ -86,6 +86,10 @@ switch ($Action) {
     Click $item
     'ok'
   }
+  'find' {
+    $name = New-Object Windows.Automation.PropertyCondition $A::NameProperty, $Path
+    if (WaitFor { foreach ($w in $windows) { if ($w.FindFirst($descendants, $name)) { return $true } } } 5) { 'ok' } else { 'non trovato' }
+  }
   'cancel' {
     $dialog = WaitFor { Dialog }
     if (-not $dialog) { 'nessun dialogo'; exit }

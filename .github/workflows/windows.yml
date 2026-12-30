@@ -1,9 +1,10 @@
 name: Windows
 on:
   push:
+  pull_request:
   workflow_dispatch:
 permissions:
-  contents: write # per la bozza di release con l'installer
+  contents: write # per pubblicare le release
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
@@ -32,6 +33,11 @@ jobs:
         working-directory: tests/e2e
         timeout-minutes: 8
         run: node run.mjs
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Licenze dei componenti
+        run: cargo about generate --locked --manifest-path app/Cargo.toml --target x86_64-pc-windows-msvc licenses.hbs --output-file dist/LICENZE.html
       # Ogni commit ha come titolo la versione (v0.1.1) e, se le prove passano,
       # diventa una release con l'installer.
       - name: Release
@@ -43,10 +49,10 @@ jobs:
           gh release view $version *> $null
           if ($LASTEXITCODE -eq 0) { "La release $version esiste già"; exit 0 }
           git log -1 --format=%b | Where-Object { $_ -notmatch '^(Co-Authored-By|Claude-Session):' } | Set-Content notes.md
-          gh release create $version --target ${{ github.sha }} --title $version --notes-file notes.md (Get-ChildItem dist/*.exe).FullName examples/modello.json
+          gh release create $version --target ${{ github.sha }} --title $version --notes-file notes.md (Get-ChildItem dist/*.exe).FullName examples/modello.json dist/LICENZE.html
       # Le schermate servono solo a capire cosa non va.
       - name: Schermate della prova
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: failure() && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

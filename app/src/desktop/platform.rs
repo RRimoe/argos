@@ -4,7 +4,7 @@
 //! standard del motore web (File System Access e download), e Argos decide cosa
 //! concedere.
 
-use super::{install, store, Result};
+use super::{install, store, update, Result};
 use argos_core::{
     config::Platform,
     policy::{self, Destination},
@@ -38,6 +38,10 @@ use windows::{
 
 const FIRST: &str = "w0";
 const NEW_WINDOW: &str = "new-window";
+const UPDATE: &str = "update";
+// Tauri di suo spegne anche la protezione di Windows dai siti pericolosi
+// (msSmartScreenProtection): qui resta accesa.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
 
 struct Session {
     platform: Platform,
@@ -103,6 +107,8 @@ pub fn run(id: &str) -> Result<()> {
             move |app, event| {
                 if event.id() == NEW_WINDOW {
                     open_another(app, &session);
+                } else if event.id() == UPDATE {
+                    update::open_page();
                 }
             }
         })
@@ -110,6 +116,7 @@ pub fn run(id: &str) -> Result<()> {
             let url = session.platform.url.clone();
             open_window(app.handle(), &session, FIRST.into(), url, None)
                 .inspect_err(|e| super::show_error(&format!("Non riesco ad aprire la finestra: {e}")))?;
+            announce_update(app.handle());
             Ok(())
         })
         .run(super::context(Some(id)))?;
@@ -138,6 +145,7 @@ fn open_window(
         // I file trascinati devono arrivare alla pagina.
         .disable_drag_drop_handler()
         .zoom_hotkeys_enabled(true)
+        .additional_browser_args(BROWSER_ARGS)
         .initialization_script(include_str!("display_mode.js"))
         .on_document_title_changed({
             let name = session.platform.name.clone();
@@ -177,7 +185,11 @@ fn open_window(
     // (stampa, presentazione), che chiedono una dimensione precisa.
     if features.as_ref().is_none_or(|f| f.size().is_none()) {
         let button = MenuItem::with_id(app, NEW_WINDOW, "Nuova finestra", true, None::<&str>)?;
-        builder = builder.menu(Menu::with_items(app, &[&button])?);
+        let menu = Menu::with_items(app, &[&button])?;
+        if update::known().is_some() {
+            menu.append(&update_button(app)?)?;
+        }
+        builder = builder.menu(menu);
     }
     if let Some(features) = features {
         builder = builder.window_features(features);
@@ -199,6 +211,29 @@ fn open_window(
     });
     connect(&window, session.clone(), popup)?;
     Ok(window)
+}
+
+fn update_button(app: &AppHandle) -> tauri::Result<MenuItem<tauri::Wry>> {
+    MenuItem::with_id(app, UPDATE, "Aggiorna Argos", true, None::<&str>)
+}
+
+/// Se il controllo trova una versione nuova, aggiunge il tasto alle finestre già
+/// aperte. Quelle aperte dopo lo hanno da subito.
+fn announce_update(app: &AppHandle) {
+    if update::known().is_some() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if update::check().is_none() {
+            return;
+        }
+        for menu in app.webview_windows().into_values().filter_map(|w| w.menu()) {
+            if menu.get(UPDATE).is_none() {
+                let _ = update_button(&app).and_then(|b| menu.append(&b));
+            }
+        }
+    });
 }
 
 /// Un'altra finestra intera. Su un altro thread, perché crearla dentro la

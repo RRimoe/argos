@@ -11,6 +11,8 @@
     "allow-installed",
     "allow-install",
     "allow-open-app",
-    "allow-remove"
+    "allow-remove",
+    "allow-new-version",
+    "allow-open-release"
   ]
 }

@@ -9,7 +9,7 @@ use url::Url;
 
 const FALLBACK: &[u8] = include_bytes!("../../icons/icon.png");
 
-fn agent() -> ureq::Agent {
+pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         // I certificati sono quelli di Windows, compresi quelli aziendali.
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).build())

@@ -7,9 +7,13 @@ use std::path::{Path, PathBuf};
 
 const MAX_CONFIG_BYTES: u64 = 256 * 1024;
 
-fn apps_dir() -> PathBuf {
+pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("ArgosData").join("apps")
+    base.join("ArgosData")
+}
+
+fn apps_dir() -> PathBuf {
+    data_dir().join("apps")
 }
 
 pub fn app_dir(id: &str) -> Result<PathBuf> {

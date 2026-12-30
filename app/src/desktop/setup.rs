@@ -97,6 +97,7 @@ pub fn uninstall() -> Result<()> {
     for p in store::installed() {
         install::remove(&p.id)?;
     }
+    let _ = std::fs::remove_dir_all(store::data_dir());
     install::remove_shortcuts("Argos")?;
     let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(format!(r"{}\Argos", install::UNINSTALL));
     // Un programma non può cancellare sé stesso mentre è aperto: finisce tra i

@@ -132,10 +132,12 @@ for (const hive of ['HKLM', 'HKCU']) {
 }
 
 // ---- Finestra di gestione, aperta con il file come trascinandolo sull'icona ----
+fs.writeFileSync(path.join(local, 'ArgosData', 'update.json'), JSON.stringify({ checked: Math.floor(Date.now() / 1000), latest: '99.0.0' }));
 const manager = spawn(exe, [path.resolve('out/prova.json')]);
 const ui = await open('tauri.localhost');
 check('gestione aperta', !!ui);
 check('file proposto', await ui?.shows(`!document.querySelector('#review').hidden`));
+check('avviso di nuova versione', await ui?.shows(`document.querySelector('#update').innerText.includes('99.0.0')`));
 shot('gestione');
 await ui?.click('#confirm');
 check('installa dalla finestra', await ui?.shows(`document.querySelector('#message').textContent.startsWith('Fatto')`), await ui?.evaluate('document.body.innerText'));
@@ -159,6 +161,9 @@ ps(`Start-Process '${links[1]}'`);
 const first = await open('localhost:4599');
 check('piattaforma caricata', await first?.shows(`document.readyState === 'complete' && !!document.querySelector('#ext')`));
 if (!first) process.exit(1);
+check('tasto Aggiorna Argos', desktop('find', 'Aggiorna Argos') === 'ok');
+const flags = ps(`(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'").CommandLine -match 'msPdfOOUI'`);
+check('protezione dai siti pericolosi', flags.includes('msPdfOOUI') && !flags.includes('msSmartScreenProtection'), flags);
 check('si comporta come app installata', await first.shows(`matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: browser)').matches`, 5000),
   JSON.stringify(await first.evaluate(`[location.href, document.readyState, innerWidth, String(matchMedia).slice(0, 80), typeof __TAURI_INTERNALS__, matchMedia('(display-mode: standalone)').media]`)));
 const ipc = await first.evaluate(`window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke('installed').then(() => 'concesso', (e) => 'negato: ' + e) : 'assente'`);
@@ -251,7 +256,7 @@ check('rimozione', (await run(exe, ['--remove', 'prova-uno'])) === 0);
 check('nessun residuo', !fs.existsSync(appDir) && links.every((l) => !fs.existsSync(l)));
 check('nessuna copia vecchia dopo un aggiornamento', (await run(setup, ['--quiet'])) === 0 && fs.readdirSync(path.dirname(exe)).join() === 'argos.exe', fs.readdirSync(path.dirname(exe)).join());
 check('disinstallazione', (await run(exe, ['--uninstall', '--quiet'])) === 0);
-check('Argos rimosso', !fs.existsSync(path.dirname(exe)) && own.every((l) => !fs.existsSync(l)) && ps(`Test-Path '${uninstallKey}'`) === 'False');
+check('Argos rimosso', !fs.existsSync(path.dirname(exe)) && !fs.existsSync(path.join(local, 'ArgosData')) && own.every((l) => !fs.existsSync(l)) && ps(`Test-Path '${uninstallKey}'`) === 'False');
 server.close();
 server.closeAllConnections();
 console.log(failed ? `${failed} prove non riuscite` : 'Tutto a posto');

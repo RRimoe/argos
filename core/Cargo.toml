@@ -3,6 +3,8 @@ name = "argos-core"
 description = "Regole di Argos che non dipendono dal sistema operativo"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

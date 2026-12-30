@@ -1,6 +1,6 @@
 //! Finestra di gestione: carica il file di configurazione e installa le app.
 
-use super::{install, store, Result};
+use super::{install, store, update, Result};
 use argos_core::config::Platform;
 use base64::Engine;
 use serde::Serialize;
@@ -90,6 +90,17 @@ fn remove(id: String) -> Reply<()> {
     install::remove(&id).map_err(|e| e.to_string())
 }
 
+/// Una versione più nuova di questa, se c'è.
+#[tauri::command(async)]
+fn new_version() -> Option<String> {
+    update::check()
+}
+
+#[tauri::command(async)]
+fn open_release() {
+    update::open_page();
+}
+
 fn focus(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("manager") {
         let _ = w.unminimize();
@@ -109,7 +120,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
         }))
         .manage(Pending::default())
         .manage(StartupFile(Mutex::new(file)))
-        .invoke_handler(tauri::generate_handler![startup_config, pick_config, installed, install, open_app, remove])
+        .invoke_handler(tauri::generate_handler![startup_config, pick_config, installed, install, open_app, remove, new_version, open_release])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "manager", WebviewUrl::default())
                 .title("Argos")

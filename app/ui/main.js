@@ -104,6 +104,13 @@ $('confirm').onclick = async () => {
   refresh();
 };
 
+invoke('new_version').then((version) => {
+  if (!version) return;
+  const bar = $('update');
+  bar.querySelector('span').textContent = `È disponibile Argos ${version}.`;
+  bar.querySelector('button').onclick = () => invoke('open_release');
+  bar.hidden = false;
+});
 listen('config-file', () => load('startup_config'));
 refresh();
 load('startup_config');

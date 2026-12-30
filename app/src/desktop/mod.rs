@@ -9,6 +9,7 @@ mod manager;
 mod platform;
 mod setup;
 mod store;
+mod update;
 
 use std::path::PathBuf;
 
