@@ -112,8 +112,10 @@ switch ($Action) {
     $title = $dialog.Current.Name
     # Con la tastiera: il dialogo ignora un testo impostato via messaggio.
     Click $edit
+    # Incollato, non scritto: battendo un tasto alla volta se ne può perdere uno.
+    [Windows.Forms.Clipboard]::SetText($Path)
     [Windows.Forms.SendKeys]::SendWait('^a')
-    [Windows.Forms.SendKeys]::SendWait($Path)
+    [Windows.Forms.SendKeys]::SendWait('^v')
     Start-Sleep -Milliseconds 300
     [Windows.Forms.SendKeys]::SendWait('{ENTER}')
     if ($exists) {

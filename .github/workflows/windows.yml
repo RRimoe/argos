@@ -46,7 +46,7 @@ jobs:
           gh release create $version --target ${{ github.sha }} --title $version --notes-file notes.md (Get-ChildItem dist/*.exe).FullName examples/modello.json
       # Le schermate servono solo a capire cosa non va.
       - name: Schermate della prova
-        if: failure() && github.event_name == 'push'
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

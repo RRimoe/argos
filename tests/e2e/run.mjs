@@ -221,6 +221,7 @@ said = desktop('save', doc);
 check('salva con nome dalla pagina', await until(() => read(doc) === 'primo'), `${said}; ${await first.evaluate('log.textContent')}`);
 await first.click('#again');
 check('secondo salvataggio senza domande', await until(() => read(doc) === 'secondo', 8000), await first.evaluate('log.textContent'));
+await sleep(1500);
 shot('finale');
 
 stopIfFailed();

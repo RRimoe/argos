@@ -28,7 +28,7 @@ use tauri::{
 use tauri_plugin_window_state::StateFlags;
 use url::Url;
 use webview2_com::{
-    take_pwstr, DownloadStartingEventHandler, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
+    take_pwstr, DownloadStartingEventHandler, IsDefaultDownloadDialogOpenChangedEventHandler, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
     StateChangedEventHandler, WindowCloseRequestedEventHandler,
 };
 use windows::{
@@ -313,6 +313,22 @@ unsafe fn attach(
     core.add_WindowCloseRequested(
         &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
             close_later(closing.app_handle(), closing.label());
+            Ok(())
+        })),
+        &mut token,
+    )?;
+
+    // Il pannello «Download» di WebView2 può aprirsi vuoto anche con i download
+    // gestiti da Argos, per esempio quando la pagina riscrive un file.
+    core.cast::<ICoreWebView2_9>()?.add_IsDefaultDownloadDialogOpenChanged(
+        &IsDefaultDownloadDialogOpenChangedEventHandler::create(Box::new(|core, _| {
+            let Some(core) = core else { return Ok(()) };
+            let core = core.cast::<ICoreWebView2_9>()?;
+            let mut open = Default::default();
+            core.IsDefaultDownloadDialogOpen(&mut open)?;
+            if open.as_bool() {
+                core.CloseDefaultDownloadDialog()?;
+            }
             Ok(())
         })),
         &mut token,
