@@ -11,7 +11,9 @@ fn parts(version: &str) -> Option<[u32; 3]> {
 }
 
 pub fn is_newer(candidate: &str, current: &str) -> bool {
-    matches!((parts(candidate), parts(current)), (Some(a), Some(b)) if a > b)
+    // Una versione di prova (0.3.0-alpha.1) viene prima di quella definitiva.
+    let (current, trial) = current.split_once('-').map_or((current, false), |(v, _)| (v, true));
+    matches!((parts(candidate), parts(current)), (Some(a), Some(b)) if a > b || trial && a == b)
 }
 
 /// La versione nell'indirizzo a cui porta [`LATEST`].
@@ -31,6 +33,9 @@ mod tests {
         assert!(!is_newer("0.2.0", "0.2.0"));
         assert!(!is_newer("0.1.9", "0.2.0"));
         assert!(!is_newer("altro", "0.2.0"));
+        assert!(is_newer("0.3.0", "0.3.0-alpha.5"));
+        assert!(is_newer("0.3.1", "0.3.0-alpha.5"));
+        assert!(!is_newer("0.2.9", "0.3.0-alpha.5"));
     }
 
     #[test]

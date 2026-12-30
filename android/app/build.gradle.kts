@@ -4,8 +4,8 @@ plugins {
 }
 
 // La versione è quella di Cargo.toml, come su Windows.
-val argosVersion = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)""")
-    .find(rootDir.resolve("../Cargo.toml").readText())!!.groupValues.drop(1)
+val argosVersion = Regex("""(?m)^version = "([^"]+)""")
+    .find(rootDir.resolve("../Cargo.toml").readText())!!.groupValues[1]
 val nativeLibs = layout.buildDirectory.dir("native")
 
 android {
@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.rrimoe.argos"
         minSdk = 26
         targetSdk = 35
-        versionName = argosVersion.joinToString(".")
-        versionCode = argosVersion.fold(0) { code, n -> code * 1000 + n.toInt() }
+        versionName = argosVersion
+        versionCode = argosVersion.substringBefore('-').split('.').fold(0) { code, n -> code * 1000 + n.toInt() }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
