@@ -17,7 +17,36 @@ function WaitFor($block, $seconds = 15) {
 }
 Add-Type @"
 using System; using System.Runtime.InteropServices;
-public class Win { [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public class Win {
+  delegate bool Each(IntPtr h, IntPtr p);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int L, T, R, B; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  public static string Watch(string exe, int ms) {
+    var seen = new System.Collections.Generic.Dictionary<IntPtr, string>();
+    var log = new System.Text.StringBuilder(); bool started = false;
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    while (clock.ElapsedMilliseconds < ms) {
+      EnumWindows((h, p) => {
+        string now = "";
+        if (IsWindowVisible(h)) {
+          Rect r; GetWindowRect(h, out r);
+          var c = new System.Text.StringBuilder(200); GetClassName(h, c, 200);
+          now = c + " " + (r.R - r.L) + "x" + (r.B - r.T);
+        }
+        string old; seen.TryGetValue(h, out old);
+        if (now != (old ?? "")) { seen[h] = now; if (started) log.AppendLine(clock.ElapsedMilliseconds + " " + h + " " + (now == "" ? "sparita" : now)); }
+        return true;
+      }, IntPtr.Zero);
+      if (!started) { started = true; System.Diagnostics.Process.Start(exe, "--app prova-uno"); }
+      System.Threading.Thread.Sleep(2);
+    }
+    return log.ToString();
+  }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, IntPtr e);
@@ -94,6 +123,11 @@ switch ($Action) {
     }
     "ok $title"
   }
+  'maximize' {
+    [void][Win]::ShowWindow([IntPtr]($windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' })[0].Current.NativeWindowHandle, 3)
+  }
+  # Apre una piattaforma e scrive ogni finestra che compare o cambia misura.
+  'watch' { [Win]::Watch($Path, 7000) }
   'shot' {
     $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     $i = New-Object Drawing.Bitmap $b.Width, $b.Height

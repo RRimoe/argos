@@ -31,7 +31,13 @@ jobs:
       - name: Prova sull'app installata
         working-directory: tests/e2e
         timeout-minutes: 8
-        run: node run.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD: old/argos-old.exe
+        run: |
+          New-Item old -ItemType Directory -Force | Out-Null
+          gh release download v0.1.7 --pattern "*.exe" --output old/argos-old.exe
+          node run.mjs
       # Ogni commit ha come titolo la versione (v0.1.1) e, se le prove passano,
       # diventa una release con l'installer.
       - name: Release

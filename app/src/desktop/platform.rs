@@ -124,11 +124,15 @@ fn open_window(
     features: Option<NewWindowFeatures>,
 ) -> tauri::Result<WebviewWindow> {
     let popup = features.is_some();
+    // La prima finestra riprende posizione e dimensioni dell'ultima volta: si
+    // mostra solo dopo, altrimenti appare piccola e poi salta.
+    let restored = label == FIRST;
     // Vero quando la finestra ha iniziato a caricare una pagina della piattaforma.
     let used = AtomicBool::new(!popup);
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
         .title(&session.platform.name)
         .inner_size(1280.0, 820.0)
+        .visible(!restored)
         .min_inner_size(360.0, 300.0)
         .data_directory(session.dir.join("webview"))
         // I file trascinati devono arrivare alla pagina.
@@ -179,6 +183,10 @@ fn open_window(
         builder = builder.window_features(features);
     }
     let window = builder.build()?;
+    if restored {
+        window.show()?;
+        window.set_focus()?;
+    }
     window.on_window_event({
         let (app, session) = (app.clone(), session.clone());
         move |event| {

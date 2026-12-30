@@ -229,6 +229,18 @@ check('sito esterno nel browser di sistema', await until(() => external > 0));
 check('sito esterno non in Argos', (await targets()).every((t) => !t.url.includes('127.0.0.1')));
 
 // ---- Accesso che resta, e rimozione ----
+desktop('maximize');
+await sleep(1000);
+await quit();
+if (process.env.OLD) {
+  console.log(`prima:\n${desktop('watch', path.resolve(process.env.OLD))}`);
+  ps(`Get-Process argos* | ForEach-Object { [void]$_.CloseMainWindow() }`);
+  await sleep(4000);
+}
+const opening = desktop('watch', exe);
+console.log(`apertura:\n${opening}`);
+const sizes = opening.split(/\r?\n/).filter((l) => l.includes('Tauri Window'));
+check('si apre già a tutto schermo, senza altre finestre', sizes.length === 1, opening);
 await quit();
 ps(`Start-Process '${links[1]}'`);
 const again = await open('localhost:4599', 20000);
