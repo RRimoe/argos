@@ -248,6 +248,7 @@ su.onchange=async()=>say('caricato '+su.files[0].name+' '+await su.files[0].text
             tap(text("rimuovi"))
             until("rimossa") { Store(context).all().isEmpty() && tasks() == 0 }
             assertTrue(resolver.persistedUriPermissions.isEmpty())
+            assertNotNull(device.wait(Until.findObject(By.textStartsWith("Nessuna piattaforma")), 5000))
             shot("vuoto")
         }
     }

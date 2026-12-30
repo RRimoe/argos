@@ -31,9 +31,11 @@ android {
             keyPassword = System.getenv("ARGOS_KEYSTORE_PASSWORD")
         }
     }
+    // Si prova la stessa app che si pubblica.
+    testBuildType = "release"
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

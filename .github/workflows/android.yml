@@ -1,13 +1,15 @@
 name: Android
 on:
-  push:
-  pull_request:
-  workflow_dispatch:
-permissions:
-  contents: write # per le schermate, quando una prova non riesce
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
+    inputs:
+      release:
+        description: Bozza di release a cui aggiungere i file, vuota per le sole prove
+        type: string
+        default: ""
+    secrets:
+      ARGOS_FIRMA:
+        description: "Chiave che firma l'APK: password, punto, file PKCS12 in base64"
+        required: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,16 +23,35 @@ jobs:
       - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-ndk
+          tool: cargo-ndk,cargo-about
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked -p argos-core -p argos-android
       - run: cargo clippy --locked -p argos-android --all-targets -- -D warnings
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.14.3
+      # Senza la chiave l'app è firmata solo per le prove e non si pubblica.
       - name: APK
         working-directory: android
-        run: gradle --console=plain :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+        env:
+          FIRMA: ${{ secrets.ARGOS_FIRMA }}
+        run: |
+          if [ -n "$FIRMA" ]; then
+            export ARGOS_KEYSTORE="$RUNNER_TEMP/argos.p12" ARGOS_KEYSTORE_PASSWORD="${FIRMA%%.*}"
+            echo "::add-mask::$ARGOS_KEYSTORE_PASSWORD"
+            printf %s "${FIRMA#*.}" | tr -d '[:space:]' | base64 -d > "$ARGOS_KEYSTORE"
+          fi
+          gradle --console=plain --no-daemon :app:assembleRelease :app:assembleReleaseAndroidTest :app:lintRelease
+          rm -f "$RUNNER_TEMP/argos.p12"
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk "../dist/Argos-$version-Android.apk"
+          "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "../dist/Argos-$version-Android.apk" | head -3
+          ls -l ../dist
+      - name: Licenze dei componenti
+        run: |
+          cargo about generate --locked --manifest-path android/native/Cargo.toml --target aarch64-linux-android licenses.hbs --output-file dist/LICENZE-Android.html
+          { echo '<h2>Apache License 2.0</h2><ul><li>AndroidX WebKit, Core</li><li>Kotlin</li></ul><pre>'; cat android/LICENSE-APACHE; echo '</pre>'; } >> dist/LICENZE-Android.html
       - name: Accelerazione del telefono simulato
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -48,11 +69,19 @@ jobs:
           disk-size: 4096M
           disable-animations: true
           script: bash android/test.sh
-      - name: Schermate della prova
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+      - name: Aggiunge i file alla release
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRMA: ${{ secrets.ARGOS_FIRMA }}
+        run: |
+          if [ -z "$FIRMA" ]; then echo "::error::Manca il segreto ARGOS_FIRMA: l'APK non si può pubblicare."; exit 1; fi
+          gh release upload "${{ inputs.release }}" --clobber dist/*
+      - name: Bozza con l'APK e le schermate
+        if: ${{ !cancelled() && inputs.release == '' && github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls android/out/*.png || exit 0
           gh release delete android-di-prova --yes 2>/dev/null || true
-          gh release create android-di-prova --draft --title "Schermate Android" --notes "Commit $GITHUB_SHA" android/out/*.png
+          files=$(ls dist/*.apk android/out/*.png 2>/dev/null) || true
+          [ -z "$files" ] || gh release create android-di-prova --draft --title "Android di prova" --notes "Commit $GITHUB_SHA" $files

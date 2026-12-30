@@ -1,0 +1,60 @@
+name: Argos
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write # per pubblicare le release
+concurrency:
+  group: argos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # Ogni commit ha come titolo la versione. Se è nuova e senza «-» si prepara
+  # una bozza di release, che diventa pubblica quando passano tutte le prove.
+  versione:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+      windows: ${{ steps.release.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          # Una versione di prova che tocca solo Android non rifà le prove su Windows.
+          if [[ "$version" == *-* ]] && git rev-parse -q --verify HEAD~1 >/dev/null &&
+            ! git diff --name-only HEAD~1 | grep -qvE '^(android/|Cargo\.(toml|lock)$|\.github/workflows/(android|argos)\.yml$|.*\.md$)'; then
+            echo "windows=no" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$GITHUB_EVENT_NAME" != push ] || [[ "$version" == *-* ]]; then echo "Solo prove"; exit 0; fi
+          if [ "$(gh release view "$version" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then echo "$version è già pubblicata"; exit 0; fi
+          gh release delete "$version" --yes 2>/dev/null || true
+          git log -1 --format=%b | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.md || true
+          gh release create "$version" --draft --target "$GITHUB_SHA" --title "$version" --notes-file notes.md
+          echo "release=$version" >> "$GITHUB_OUTPUT"
+  windows:
+    needs: versione
+    if: needs.versione.outputs.windows != 'no'
+    uses: ./.github/workflows/windows.yml
+    with:
+      release: ${{ needs.versione.outputs.release }}
+  android:
+    needs: versione
+    uses: ./.github/workflows/android.yml
+    with:
+      release: ${{ needs.versione.outputs.release }}
+    secrets:
+      ARGOS_FIRMA: ${{ secrets.ARGOS_FIRMA }}
+  pubblica:
+    needs: [versione, windows, android]
+    if: needs.versione.outputs.release != ''
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "${{ needs.versione.outputs.release }}" --draft=false --latest
