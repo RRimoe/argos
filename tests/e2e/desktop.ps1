@@ -91,7 +91,8 @@ function Dialog {
   }
 }
 
-$window = [IntPtr]($windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' } | Select-Object -First 1).Current.NativeWindowHandle
+$main = $windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' } | Select-Object -First 1
+$window = if ($main) { [IntPtr]$main.Current.NativeWindowHandle } else { [IntPtr]::Zero }
 
 switch ($Action) {
   'windows' { $windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' } | ForEach-Object { $_.Current.Name + $(if ($_.Current.IsOffscreen) { ' (nascosta)' }) } }
