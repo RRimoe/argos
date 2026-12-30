@@ -25,6 +25,25 @@ public class Win {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr m, int i, System.Text.StringBuilder s, int n, int f);
+  [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr h, IntPtr m, int i, out Rect r);
+  public static string Menu(IntPtr h, string name, bool click) {
+    IntPtr menu = GetMenu(h); string all = "";
+    for (int i = 0; i < GetMenuItemCount(menu); i++) {
+      var s = new System.Text.StringBuilder(200); GetMenuString(menu, i, s, 200, 0x400);
+      all += "[" + s + "]";
+      if (s.ToString() != name) continue;
+      if (click) {
+        Rect r; GetMenuItemRect(h, menu, i, out r);
+        SetCursorPos((r.L + r.R) / 2, (r.T + r.B) / 2);
+        mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero);
+      }
+      return "ok";
+    }
+    return "voci: " + all;
+  }
   public static string Watch(string exe, int ms) {
     var seen = new System.Collections.Generic.Dictionary<IntPtr, string>();
     var log = new System.Text.StringBuilder(); bool started = false;
@@ -72,6 +91,8 @@ function Dialog {
   }
 }
 
+$window = [IntPtr]($windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' } | Select-Object -First 1).Current.NativeWindowHandle
+
 switch ($Action) {
   'windows' { $windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' } | ForEach-Object { $_.Current.Name + $(if ($_.Current.IsOffscreen) { ' (nascosta)' }) } }
   'handle' { ($windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' })[0].Current.NativeWindowHandle }
@@ -79,17 +100,9 @@ switch ($Action) {
     $windows | Where-Object { $_.Current.ClassName -eq 'Tauri Window' -and "$($_.Current.NativeWindowHandle)" -ne $Path } |
       ForEach-Object { [void][Win]::PostMessage([IntPtr]$_.Current.NativeWindowHandle, 0x0010, [IntPtr]0, [IntPtr]0) } # WM_CLOSE
   }
-  'menu' {
-    $name = New-Object Windows.Automation.PropertyCondition $A::NameProperty, $Path
-    $item = WaitFor { foreach ($w in $windows) { $i = $w.FindFirst($descendants, $name); if ($i) { return $i } } } 5
-    if (-not $item) { 'voce non trovata'; exit }
-    Click $item
-    'ok'
-  }
-  'find' {
-    $name = New-Object Windows.Automation.PropertyCondition $A::NameProperty, $Path
-    if (WaitFor { foreach ($w in $windows) { if ($w.FindFirst($descendants, $name)) { return $true } } } 5) { 'ok' } else { 'non trovato' }
-  }
+  # La barra in alto, letta da Windows: nella pagina può esserci un testo uguale.
+  'menu' { [Win]::Menu($window, $Path, $true) }
+  'find' { [Win]::Menu($window, $Path, $false) }
   'cancel' {
     $dialog = WaitFor { Dialog }
     if (-not $dialog) { 'nessun dialogo'; exit }
