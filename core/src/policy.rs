@@ -32,6 +32,26 @@ impl Platform {
             })
     }
 
+    /// Le stesse origini di [`owns`](Self::owns), come le scrive Android WebView.
+    pub fn origin_rules(&self) -> Vec<String> {
+        let port = self.url.port().map(|p| format!(":{p}")).unwrap_or_default();
+        let mut rules = Vec::new();
+        for (own, port) in self
+            .url
+            .host_str()
+            .into_iter()
+            .map(|h| (h, port.as_str()))
+            .chain(self.extra_hosts.iter().map(|h| (h.as_str(), "")))
+        {
+            let scheme = if port.is_empty() { "https" } else { self.url.scheme() };
+            rules.push(format!("{scheme}://{own}{port}"));
+            if own.parse::<std::net::IpAddr>().is_err() {
+                rules.push(format!("{scheme}://*.{own}{port}"));
+            }
+        }
+        rules
+    }
+
     pub fn destination(&self, url: &Url) -> Destination {
         match url.scheme() {
             "http" | "https" if self.owns(url) => Destination::Inside,
@@ -90,6 +110,18 @@ mod tests {
                 ("ms-settings:privacy", Blocked),
             ],
         );
+    }
+
+    #[test]
+    fn rules_for_android() {
+        let config = r#"{"piattaforme":[{"nome":"P","url":"https://a.example/x","altriDomini":["https://b.example"]},
+            {"nome":"L","url":"http://127.0.0.1:4599"}]}"#;
+        let list = crate::config::parse(config).unwrap();
+        assert_eq!(
+            list[0].origin_rules(),
+            ["https://a.example", "https://*.a.example", "https://b.example", "https://*.b.example"]
+        );
+        assert_eq!(list[1].origin_rules(), ["http://127.0.0.1:4599"]);
     }
 
     #[test]
