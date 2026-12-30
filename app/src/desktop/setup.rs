@@ -3,6 +3,7 @@
 
 use super::{install, store, Result};
 use std::path::PathBuf;
+use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -70,6 +71,8 @@ pub fn install() -> Result<()> {
     key.set_value("QuietUninstallString", &format!("\"{}\" --uninstall --quiet", exe.display()))?;
     key.set_value("NoModify", &1u32)?;
     key.set_value("NoRepair", &1u32)?;
+    // Windows tiene in memoria le icone: senza avviso resterebbe quella vecchia.
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
     Ok(())
 }
 

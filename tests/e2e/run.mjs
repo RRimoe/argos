@@ -232,11 +232,6 @@ check('sito esterno non in Argos', (await targets()).every((t) => !t.url.include
 desktop('maximize');
 await sleep(1000);
 await quit();
-if (process.env.OLD) {
-  console.log(`prima:\n${desktop('watch', path.resolve(process.env.OLD))}`);
-  ps(`Get-Process argos* | ForEach-Object { [void]$_.CloseMainWindow() }`);
-  await sleep(4000);
-}
 const opening = desktop('watch', exe);
 console.log(`apertura:\n${opening}`);
 const sizes = opening.split(/\r?\n/).filter((l) => l.includes('Tauri Window'));
