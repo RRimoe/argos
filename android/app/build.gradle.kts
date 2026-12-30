@@ -4,7 +4,7 @@ plugins {
 }
 
 // La versione è quella di Cargo.toml, come su Windows.
-val argosVersion = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)"""")
+val argosVersion = Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)""")
     .find(rootDir.resolve("../Cargo.toml").readText())!!.groupValues.drop(1)
 val nativeLibs = layout.buildDirectory.dir("native")
 
