@@ -161,7 +161,8 @@ ps(`Start-Process '${links[1]}'`);
 const first = await open('localhost:4599');
 check('piattaforma caricata', await first?.shows(`document.readyState === 'complete' && !!document.querySelector('#ext')`));
 if (!first) process.exit(1);
-check('tasto Aggiorna Argos', desktop('find', 'Aggiorna Argos') === 'ok');
+let found = '';
+check('tasto Aggiorna Argos', await until(() => (found = desktop('find', 'Aggiorna Argos')) === 'ok'), found);
 const flags = ps(`(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'").CommandLine -match 'msPdfOOUI'`);
 check('protezione dai siti pericolosi', flags.includes('msPdfOOUI') && !flags.includes('msSmartScreenProtection'), flags);
 check('si comporta come app installata', await first.shows(`matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: browser)').matches`, 5000),
