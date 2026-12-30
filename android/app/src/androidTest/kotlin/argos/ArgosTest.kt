@@ -49,6 +49,8 @@ const ancora=t=>idb('readonly',s=>s.get('h')).then(h=>put(h,t)).catch(fail);
 const scarica=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['a;b'],{type:'text/csv'}));a.download='rapporto.csv';a.click();URL.revokeObjectURL(a.href)};
 const finestra=()=>{const w=open('','_blank');w.document.write('<title>Stampa</title><h1>pronta</h1>');w.document.close()};
 const dove=()=>navigator.geolocation.getCurrentPosition(p=>say('posizione'),e=>say('posizione '+e.code),{timeout:15000,maximumAge:1e9});
+const detta=()=>{const r=new webkitSpeechRecognition();let t='';r.lang='it-IT';r.continuous=true;r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)t+=e.results[i][0].transcript+','};
+ r.onerror=e=>t+='errore '+e.error;r.onend=()=>say(t);r.start()};
 su.onchange=async()=>say('caricato '+su.files[0].name+' '+await su.files[0].text());
 </script>"""
 
@@ -223,6 +225,11 @@ su.onchange=async()=>say('caricato '+su.files[0].name+' '+await su.files[0].text
             tap(text("while using the app|only this time"))
             until("risposta") { js("log.textContent").startsWith("posizione") }
             assertTrue(js("log.textContent"), js("log.textContent") != "posizione 1")
+        }
+        step("dettatura") {
+            js("detta()")
+            tap(text("while using the app|only this time"))
+            log("frase 1 it-IT,frase 2 it-IT,")
         }
         step("sito esterno") {
             js("ext.click()")

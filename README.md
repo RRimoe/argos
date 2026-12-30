@@ -1,16 +1,16 @@
 <p align="center"><img src="app/icons/128x128@2x.png" width="128" alt="Argos logo: a letter A with an eye"></p>
 
-**English** · [Italiano](README.it.md) · Windows 10/11 x64
+**English** · [Italiano](README.it.md) · Windows 10/11 x64, Android 8 or later
 
 # Argos
 
-Argos turns the web platforms you use for work into Windows apps. Give it a file
+Argos turns the web platforms you use for work into Windows and Android apps. Give it a file
 with their addresses and each one becomes its own app: its own icon, a window
 without browser bars, and a separate sign-in. The platforms need no changes.
 
 The Argos interface is in Italian.
 
-## Start
+## Start on Windows
 
 1. Download `Argos-<version>-Windows-x64.exe` from the [latest
    release](https://github.com/RRimoe/argos/releases/latest), open it and
@@ -37,6 +37,21 @@ you can remove it. Loading the file again updates the apps and keeps you signed 
 Argos is not digitally signed. If Windows shows a warning: **More info › Run
 anyway**. If your company manages the PC and blocks it, ask IT to allow it.
 
+## Start on Android
+
+1. On the phone, download `Argos-<version>-Android.apk` from the [latest
+   release](https://github.com/RRimoe/argos/releases/latest) and open it. The first
+   time, Android asks you to allow installs from the browser you are using.
+2. Open Argos, press **Carica configurazione** and pick the same JSON file you use
+   on Windows. You can also open it from an email or a chat by choosing Argos.
+3. Tap a platform to open it. The **⋮** menu next to its name adds it to the Home
+   screen, opens a new window or removes it.
+
+To update, install the new APK over the old one: platforms and sign-ins stay.
+
+Dictation in pages uses the phone's own speech service. Not on Android yet: audio
+and video recording, and PDFs shown inside a page. PDFs open in the phone's own app.
+
 ## What it does
 
 - **Saving:** platforms that use the File System Access API write back to the
@@ -59,7 +74,8 @@ this one. Use another method, such as email and password.
 - Argos collects no data. Besides downloading each platform's icon, the only
   site it contacts by itself is GitHub, once a day, to learn the latest version.
   Windows protection from dangerous sites (SmartScreen) stays on.
-- Sign-ins and settings live in `%LOCALAPPDATA%\ArgosData`, on your PC.
+- Sign-ins and settings live in `%LOCALAPPDATA%\ArgosData`, on your PC. On
+  Android they live in the app's data and are deleted when you uninstall it.
 
 Found a security problem? Report it privately: see [SECURITY.md](SECURITY.md).
 
@@ -82,6 +98,8 @@ Rust with [Tauri 2](https://v2.tauri.app) and WebView2.
 - `app/`: the Windows app. Build it with
   `npx @tauri-apps/cli@2 build --no-bundle` in `app/`. There is no separate
   installer: `argos.exe`, opened from where it was downloaded, installs itself.
+- `android/`: the Android app, in Kotlin on top of the same Rust rules. Build it with
+  `gradle :app:assembleRelease` in `android/`; it needs the Android SDK and `cargo-ndk`.
 - `tests/e2e/`: tests the real program on Windows, run by GitHub Actions.
 
 Every commit raises the version in `Cargo.toml` and uses it as its title
@@ -90,5 +108,5 @@ publishes the release. Do not put real platform addresses in examples or tests.
 
 ## License
 
-[MIT](LICENSE). Licenses of the bundled components are in `LICENZE.html`,
-attached to each release.
+[MIT](LICENSE). Licenses of the bundled components are in `LICENZE.html` and
+`LICENZE-Android.html`, attached to each release.

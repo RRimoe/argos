@@ -54,7 +54,7 @@ class PlatformActivity : Activity() {
         private set
 
     /** La pagina principale e, sopra, le finestre che ha aperto. */
-    private class Page(val web: WebView, val bridge: Bridge)
+    private class Page(val web: WebView, val bridge: Bridge, val voice: Voice)
     private val pages = mutableListOf<Page>()
     val web: WebView get() = pages.first().web
     val windows: Int get() = pages.size
@@ -132,7 +132,7 @@ class PlatformActivity : Activity() {
             // Finestra nata solo per scaricare.
             if (web !== this.web && web.visibility != View.VISIBLE) closePage(web)
         }
-        val page = Page(web, Bridge(this, web, platform).also { it.attach() })
+        val page = Page(web, Bridge(this, web, platform).also { it.attach() }, Voice(this, web, platform).also { it.attach() })
         pages += page
         return page
     }
@@ -141,6 +141,7 @@ class PlatformActivity : Activity() {
         val page = pages.find { it.web === web } ?: return
         pages -= page
         root.removeView(web)
+        page.voice.stop()
         page.bridge.close()
         // Non dentro un suo stesso evento.
         root.post { web.destroy() }
@@ -330,7 +331,7 @@ class PlatformActivity : Activity() {
         }
     }
 
-    private fun askPermissions(wanted: Array<String>, done: (Boolean) -> Unit) {
+    fun askPermissions(wanted: Array<String>, done: (Boolean) -> Unit) {
         // Basta la posizione approssimativa, se è quella che l'utente concede.
         val granted = { wanted.any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } }
         if (granted()) return done(true)
@@ -418,6 +419,7 @@ class PlatformActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        pages.forEach { it.voice.stop() }
         // Senza questo un accesso appena fatto può perdersi se Android chiude l'app.
         if (pages.isNotEmpty()) cookies().flush()
     }
@@ -429,7 +431,7 @@ class PlatformActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        for (page in pages) { page.bridge.close(); page.web.destroy() }
+        for (page in pages) { page.voice.stop(); page.bridge.close(); page.web.destroy() }
         pages.clear()
     }
 
