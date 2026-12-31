@@ -82,10 +82,12 @@ pick.onclick=async()=>{try{h=await showSaveFilePicker({suggestedName:'doc.txt'})
 again.onclick=()=>w('secondo').catch(e=>log.textContent=e);
 </script>`;
 let external = 0;
+let asked = 0;
 const server = http.createServer((req, res) => {
   if (req.url === '/m.json') return res.end(JSON.stringify({ icons: [{ src: '/i.png', sizes: '128x128' }] }));
   if (req.url === '/i.png') return res.end(icon);
   if (req.url === '/file') {
+    asked = Date.now();
     res.setHeader('Content-Disposition', 'attachment; filename="allegato.txt"');
     return res.end('allegato');
   }
@@ -215,8 +217,11 @@ shot('dopo-download');
 check('cartella ricordata', read(path.join(appDir, 'last-folder')) === OUT, read(path.join(appDir, 'last-folder')));
 
 const att = path.join(OUT, 'allegato.txt');
+const clicked = Date.now();
 await first.click('#att');
-said = desktop('save', att);
+said = await until(() => { const r = desktop('save', att); return r !== 'nessun dialogo' && r; }, 45000);
+console.log(`allegato: chiesto al sito dopo ${asked - clicked} ms, salvato dopo ${Date.now() - clicked} ms`);
+check('allegato senza attese', Date.now() - clicked < 12000);
 check('allegato in nuova finestra', await until(() => read(att) === 'allegato'), said);
 check('la finestra del download si chiude', await until(async () => (await targets()).length === 1), JSON.stringify((await targets()).map((t) => t.url)));
 check('nessuna finestra vuota', await until(() => shown().length === 1), shown().join(' / '));
