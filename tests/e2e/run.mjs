@@ -95,6 +95,10 @@ const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html');
   res.end(page);
 }).listen(4599);
+const seen = [];
+server.on('connection', () => seen.push(['connessione', Date.now()]));
+server.on('clientError', (e, socket) => { seen.push([e.code, Date.now()]); socket.destroy(); });
+server.on('request', (r) => seen.push([r.url, Date.now()]));
 
 // Una piattaforma aziendale in http: per il browser non è «sicura» come localhost.
 fs.appendFileSync(path.join(process.env.SystemRoot, 'System32/drivers/etc/hosts'), '\r\n127.0.0.1 intranet.prova\r\n');
@@ -218,78 +222,34 @@ check('cartella ricordata', read(path.join(appDir, 'last-folder')) === OUT, read
 
 // Misura provvisoria.
 async function measure(page, name) {
-  for (let i = 1; i <= 6; i += 1) {
-    const t = Date.now(); asked = 0;
+  for (let i = 1; i <= 5; i += 1) {
+    const t = Date.now(); asked = 0; seen.length = 0;
     await page.click('#att');
-    let r = 'nessun dialogo';
-    while (r === 'nessun dialogo' && Date.now() - t < 60000) r = desktop('cancel');
-    console.log(`MISURA ${name} ${i}: sito ${asked - t} ms, dialogo ${Date.now() - t} ms ${r}`);
-    await until(async () => (await targets()).length === 1);
-    await sleep(500);
+    await sleep(4000);
+    const now = desktop('windows').split(/\r?\n/).join(' / ');
+    console.log(`MISURA ${name} ${i}: sito ${asked ? asked - t : 'mai'} | ${seen.map(([w, x]) => `${w}@${x - t}`).join(' ')} | ${now} | ${JSON.stringify((await targets()).map((x) => x.url))}`);
+    if (!asked) {
+      shot(`fermo-${name}-${i}`);
+      const p = (await targets()).find((x) => x.id !== page.id);
+      const w = p && await open(p.id);
+      console.log(`MISURA   finestra: ${await w?.evaluate('JSON.stringify([location.href, document.readyState, document.visibilityState, performance.getEntriesByType("navigation").length])')}`);
+      await sleep(3000);
+      console.log(`MISURA   dopo averla toccata: ${asked ? asked - t : 'mai'}`);
+    }
+    console.log(`MISURA   ${desktop('cancel')}`);
+    await sleep(1500);
+    desktop('close-others', desktop('handle'));
+    await sleep(1500);
   }
 }
-await measure(first, 'normale');
-await quit();
-for (const hive of ['HKLM', 'HKCU']) ps(`Set-ItemProperty '${hive}:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments' 'argos.exe' '--remote-debugging-port=9333 --disable-features=msWebOOUI,msPdfOOUI,HttpsUpgrades,msSmartScreenProtection'`);
-ps(`Start-Process '${links[1]}'`);
-const other = await open('intranet.prova:4599');
-await other.shows(`document.readyState === 'complete'`);
-await sleep(2000);
-console.log('MISURA argomenti', ps(`(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'").CommandLine -match 'remote-debugging-port'`).slice(0, 1500));
-await measure(other, 'senza SmartScreen');
-process.exit(1);
-const att = path.join(OUT, 'allegato.txt');
-const clicked = Date.now();
-await first.click('#att');
-said = await until(() => { const r = desktop('save', att); return r !== 'nessun dialogo' && r; }, 45000);
-console.log(`allegato: chiesto al sito dopo ${asked - clicked} ms, salvato dopo ${Date.now() - clicked} ms`);
-check('allegato senza attese', Date.now() - clicked < 12000);
-check('allegato in nuova finestra', await until(() => read(att) === 'allegato'), said);
-check('la finestra del download si chiude', await until(async () => (await targets()).length === 1), JSON.stringify((await targets()).map((t) => t.url)));
-check('nessuna finestra vuota', await until(() => shown().length === 1), shown().join(' / '));
-
-await first.click('#att');
-said = desktop('cancel');
-check('salvataggio annullato', said === 'ok' && await until(async () => (await targets()).length === 1), `${said} ${(await targets()).length}`);
-
-const doc = path.join(OUT, 'doc.txt');
-await first.click('#pick');
-said = desktop('save', doc);
-check('salva con nome dalla pagina', await until(() => read(doc) === 'primo'), `${said}; ${await first.evaluate('log.textContent')}`);
-await first.click('#again');
-check('secondo salvataggio senza domande', await until(() => read(doc) === 'secondo', 8000), await first.evaluate('log.textContent'));
-await sleep(1500);
-shot('finale');
-
-stopIfFailed();
-await first.click('#ext');
-check('sito esterno nel browser di sistema', await until(() => external > 0));
-check('sito esterno non in Argos', (await targets()).every((t) => !t.url.includes('127.0.0.1')));
-
-// ---- Accesso che resta, e rimozione ----
-desktop('maximize');
-await sleep(1000);
-await quit();
-const opening = desktop('watch', exe);
-console.log(`apertura:\n${opening}`);
-const sizes = opening.split(/\r?\n/).filter((l) => l.includes('Tauri Window'));
-check('si apre già a tutto schermo, senza altre finestre', sizes.length === 1, opening);
-await quit();
-ps(`Start-Process '${links[1]}'`);
-const again = await open('intranet.prova:4599', 20000);
-check('riapertura', !!again, facts());
-check('accesso conservato alla riapertura', await again?.shows(`document.cookie.includes('sessione')`, 5000));
-stopIfFailed();
-check('aggiornamento con un\'app aperta', (await run(setup, ['--quiet'])) === 0 && fs.existsSync(exe) && (await targets()).length === 1);
-check('non si rimuove mentre è aperta', (await Promise.race([run(exe, ['--remove', 'prova-uno']), sleep(3000).then(() => 'dialogo')])) !== 0 && fs.existsSync(links[1]));
+await measure(first, 'http');
 ps(`Get-Process argos | Stop-Process -Force`);
 await sleep(4000);
-check('rimozione', (await run(exe, ['--remove', 'prova-uno'])) === 0);
-check('nessun residuo', !fs.existsSync(appDir) && links.every((l) => !fs.existsSync(l)));
-check('nessuna copia vecchia dopo un aggiornamento', (await run(setup, ['--quiet'])) === 0 && fs.readdirSync(path.dirname(exe)).join() === 'argos.exe', fs.readdirSync(path.dirname(exe)).join());
-check('disinstallazione', (await run(exe, ['--uninstall', '--quiet'])) === 0);
-check('Argos rimosso', !fs.existsSync(path.dirname(exe)) && !fs.existsSync(path.join(local, 'ArgosData')) && own.every((l) => !fs.existsSync(l)) && ps(`Test-Path '${uninstallKey}'`) === 'False');
-server.close();
-server.closeAllConnections();
-console.log(failed ? `${failed} prove non riuscite` : 'Tutto a posto');
-process.exit(failed ? 1 : 0);
+fs.writeFileSync('out/due.json', JSON.stringify({ piattaforme: [{ nome: 'Locale', url: 'http://localhost:4599' }] }));
+await run(exe, ['--install', path.resolve('out/due.json')]);
+ps(`Start-Process '${links[1].replace('Prova uno', 'Locale')}'`);
+const other = await open('localhost:4599');
+await other.shows(`document.readyState === 'complete'`);
+await sleep(2000);
+await measure(other, 'locale');
+process.exit(1);
