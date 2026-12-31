@@ -216,6 +216,28 @@ check('download sul file esistente', await until(() => read(csv) === 'scaricato'
 shot('dopo-download');
 check('cartella ricordata', read(path.join(appDir, 'last-folder')) === OUT, read(path.join(appDir, 'last-folder')));
 
+// Misura provvisoria.
+async function measure(page, name) {
+  for (let i = 1; i <= 6; i += 1) {
+    const t = Date.now(); asked = 0;
+    await page.click('#att');
+    let r = 'nessun dialogo';
+    while (r === 'nessun dialogo' && Date.now() - t < 60000) r = desktop('cancel');
+    console.log(`MISURA ${name} ${i}: sito ${asked - t} ms, dialogo ${Date.now() - t} ms ${r}`);
+    await until(async () => (await targets()).length === 1);
+    await sleep(500);
+  }
+}
+await measure(first, 'normale');
+await quit();
+for (const hive of ['HKLM', 'HKCU']) ps(`Set-ItemProperty '${hive}:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments' 'argos.exe' '--remote-debugging-port=9333 --disable-features=msWebOOUI,msPdfOOUI,HttpsUpgrades,msSmartScreenProtection'`);
+ps(`Start-Process '${links[1]}'`);
+const other = await open('intranet.prova:4599');
+await other.shows(`document.readyState === 'complete'`);
+await sleep(2000);
+console.log('MISURA argomenti', ps(`(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'").CommandLine -match 'remote-debugging-port'`).slice(0, 1500));
+await measure(other, 'senza SmartScreen');
+process.exit(1);
 const att = path.join(OUT, 'allegato.txt');
 const clicked = Date.now();
 await first.click('#att');
