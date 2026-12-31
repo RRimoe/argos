@@ -1,6 +1,7 @@
 package argos
 
 import android.app.ActivityManager
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ShortcutManager
@@ -19,6 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -51,6 +54,8 @@ const finestra=()=>{const w=open('','_blank');w.document.write('<title>Stampa</t
 const dove=()=>navigator.geolocation.getCurrentPosition(p=>say('posizione'),e=>say('posizione '+e.code),{timeout:15000,maximumAge:1e9});
 const detta=()=>{const r=new webkitSpeechRecognition();let t='';r.lang='it-IT';r.continuous=true;r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)t+=e.results[i][0].transcript+','};
  r.onerror=e=>t+='errore '+e.error;r.onend=()=>say(t);r.start()};
+const intranet=()=>navigator.geolocation.getCurrentPosition(p=>say('qui '+p.coords.latitude.toFixed(1)),e=>say('posizione '+e.code),{enableHighAccuracy:true,timeout:20000,maximumAge:1e9});
+const copia=()=>navigator.clipboard.writeText('copiato').then(()=>say('copiato '+crypto.randomUUID().length+' '+isSecureContext)).catch(fail);
 su.onchange=async()=>say('caricato '+su.files[0].name+' '+await su.files[0].text());
 </script>"""
 
@@ -225,6 +230,31 @@ su.onchange=async()=>say('caricato '+su.files[0].name+' '+await su.files[0].text
             tap(text("while using the app|only this time"))
             until("risposta") { js("log.textContent").startsWith("posizione") }
             assertTrue(js("log.textContent"), js("log.textContent") != "posizione 1")
+        }
+        step("piattaforma interna in http") {
+            // Con il suo indirizzo di rete il telefono non è più «localhost».
+            val host = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+                .first { it is Inet4Address && !it.isLoopbackAddress }.hostAddress
+            Store(context).save(Core.parse("""{"piattaforme":[{"nome":"Interna","url":"http://$host:4599"}]}""").first(), null)
+            context.startActivity(PlatformActivity.intent(context, "interna").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            until("interna aperta") { js("location.hostname") == host }
+            loaded()
+            js("void salva()")
+            saveInSystemDialog()
+            log("primo testo lungo|primo testo lungo")
+            js("intranet()")
+            log("qui 45.5")
+            js("void copia()")
+            log("copiato 36 false")
+            shot("interna")
+            val activity = activity()
+            instrumentation.runOnMainSync {
+                assertEquals("copiato", context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text.toString())
+                activity.finishAndRemoveTask()
+            }
+            Store(context).remove("interna")
+            open()
+            until("prima piattaforma") { js("location.hostname") == "localhost" }
         }
         step("dettatura") {
             js("detta()")

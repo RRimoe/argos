@@ -94,6 +94,9 @@ const server = http.createServer((req, res) => {
   res.end(page);
 }).listen(4599);
 
+// Una piattaforma aziendale in http: per il browser non è «sicura» come localhost.
+fs.appendFileSync(path.join(process.env.SystemRoot, 'System32/drivers/etc/hosts'), '\r\n127.0.0.1 intranet.prova\r\n');
+
 // ---- Installazione ----
 const dist = '../../dist';
 const setup = path.resolve(dist, fs.readdirSync(dist).find((f) => f.endsWith('.exe')));
@@ -112,7 +115,7 @@ check('Argos si apre dopo l\'installazione', await until(() => desktop('windows'
 ps(`Get-Process argos | Stop-Process -Force`);
 await sleep(2000);
 
-fs.writeFileSync('out/prova.json', JSON.stringify({ piattaforme: [{ nome: 'Prova uno', url: 'http://localhost:4599' }, { nome: '', url: '' }] }));
+fs.writeFileSync('out/prova.json', JSON.stringify({ piattaforme: [{ nome: 'Prova uno', url: 'http://intranet.prova:4599' }, { nome: '', url: '' }] }));
 check('app creata dal file', (await run(exe, ['--install', path.resolve('out/prova.json')])) === 0);
 const links = [path.join(programs, 'Prova uno.lnk'), path.join(process.env.USERPROFILE, 'Desktop/Prova uno.lnk')];
 check('collegamenti', links.every((l) => fs.existsSync(l)), links.join());
@@ -153,14 +156,15 @@ const quit = async () => {
   check('chiudendo la finestra Argos finisce', gone, facts());
 };
 ps(`Start-Process '${links[1]}'`);
-await (await open('localhost:4599'))?.shows(`document.readyState === 'complete'`);
+await (await open('intranet.prova:4599'))?.shows(`document.readyState === 'complete'`);
 await quit();
 
 // ---- Piattaforma, dal collegamento come farebbe una persona ----
 ps(`Start-Process '${links[1]}'`);
-const first = await open('localhost:4599');
+const first = await open('intranet.prova:4599');
 check('piattaforma caricata', await first?.shows(`document.readyState === 'complete' && !!document.querySelector('#ext')`));
 if (!first) process.exit(1);
+check('http con tutte le funzioni', await first.shows(`isSecureContext && 'showSaveFilePicker' in window && !!crypto.subtle`, 5000));
 let found = '';
 check('tasto Aggiorna Argos', await until(() => (found = desktop('find', 'Aggiorna Argos')) === 'ok'), found);
 const flags = ps(`(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'").CommandLine -match 'msPdfOOUI'`);
@@ -245,7 +249,7 @@ const sizes = opening.split(/\r?\n/).filter((l) => l.includes('Tauri Window'));
 check('si apre già a tutto schermo, senza altre finestre', sizes.length === 1, opening);
 await quit();
 ps(`Start-Process '${links[1]}'`);
-const again = await open('localhost:4599', 20000);
+const again = await open('intranet.prova:4599', 20000);
 check('riapertura', !!again, facts());
 check('accesso conservato alla riapertura', await again?.shows(`document.cookie.includes('sessione')`, 5000));
 stopIfFailed();

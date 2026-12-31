@@ -54,7 +54,7 @@ class PlatformActivity : Activity() {
         private set
 
     /** La pagina principale e, sopra, le finestre che ha aperto. */
-    private class Page(val web: WebView, val bridge: Bridge, val voice: Voice)
+    private class Page(val web: WebView, val bridge: Bridge, val voice: Voice, val http: PlainHttp)
     private val pages = mutableListOf<Page>()
     val web: WebView get() = pages.first().web
     val windows: Int get() = pages.size
@@ -132,7 +132,7 @@ class PlatformActivity : Activity() {
             // Finestra nata solo per scaricare.
             if (web !== this.web && web.visibility != View.VISIBLE) closePage(web)
         }
-        val page = Page(web, Bridge(this, web, platform).also { it.attach() }, Voice(this, web, platform).also { it.attach() })
+        val page = Page(web, Bridge(this, web, platform).also { it.attach() }, Voice(this, web, platform).also { it.attach() }, PlainHttp(this, web, platform).also { it.attach() })
         pages += page
         return page
     }
@@ -142,6 +142,7 @@ class PlatformActivity : Activity() {
         pages -= page
         root.removeView(web)
         page.voice.stop()
+        page.http.clear()
         page.bridge.close()
         // Non dentro un suo stesso evento.
         root.post { web.destroy() }
@@ -167,6 +168,8 @@ class PlatformActivity : Activity() {
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             if (view === web) hideProblem()
+            // A chiedere la dettatura era la pagina di prima.
+            pages.find { it.web === view }?.voice?.stop()
         }
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
@@ -417,9 +420,14 @@ class PlatformActivity : Activity() {
         pages.firstOrNull()?.web?.saveState(state)
     }
 
+    override fun onStart() {
+        super.onStart()
+        pages.forEach { it.http.resume() }
+    }
+
     override fun onStop() {
         super.onStop()
-        pages.forEach { it.voice.stop() }
+        pages.forEach { it.voice.stop(); it.http.pause() }
         // Senza questo un accesso appena fatto può perdersi se Android chiude l'app.
         if (pages.isNotEmpty()) cookies().flush()
     }
@@ -431,7 +439,7 @@ class PlatformActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        for (page in pages) { page.voice.stop(); page.bridge.close(); page.web.destroy() }
+        for (page in pages) { page.voice.stop(); page.http.clear(); page.bridge.close(); page.web.destroy() }
         pages.clear()
     }
 

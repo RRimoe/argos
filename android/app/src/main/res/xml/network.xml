@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Solo https, tranne verso il telefono stesso (sviluppo). I certificati
-     aggiunti dall'azienda valgono come quelli di sistema. -->
+<!-- http serve alle piattaforme interne che lo usano. Quali indirizzi possano
+     farlo lo decide il file di configurazione, che qui non si conosce: lo
+     controllano le regole in core/src/policy.rs. I certificati aggiunti
+     dall'azienda valgono come quelli di sistema. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors><certificates src="system" /><certificates src="user" /></trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-    </domain-config>
 </network-security-config>

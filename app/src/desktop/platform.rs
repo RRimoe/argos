@@ -43,6 +43,16 @@ const UPDATE: &str = "update";
 // (msSmartScreenProtection): qui resta accesa.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
 
+/// Uguali per tutte le finestre della piattaforma, o WebView2 non le apre.
+fn browser_args(platform: &Platform) -> String {
+    let http = platform.http_origins();
+    if http.is_empty() {
+        return BROWSER_ARGS.into();
+    }
+    // Niente tentativi in https su indirizzi che nel file sono in http.
+    format!("{BROWSER_ARGS},HttpsUpgrades --unsafely-treat-insecure-origin-as-secure={}", http.join(","))
+}
+
 struct Session {
     platform: Platform,
     dir: PathBuf,
@@ -145,7 +155,7 @@ fn open_window(
         // I file trascinati devono arrivare alla pagina.
         .disable_drag_drop_handler()
         .zoom_hotkeys_enabled(true)
-        .additional_browser_args(BROWSER_ARGS)
+        .additional_browser_args(&browser_args(&session.platform))
         .initialization_script(include_str!("display_mode.js"))
         .on_document_title_changed({
             let name = session.platform.name.clone();

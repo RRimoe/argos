@@ -62,7 +62,7 @@ class Downloads(private val activity: PlatformActivity, private val platform: Pl
                 val code = connection.responseCode
                 if (code in 300..399) {
                     at = URL(at, connection.getHeaderField("Location") ?: throw IOException("Rinvio senza indirizzo"))
-                    if (at.protocol != "https" && at.host != URL(platform.url).host) throw IOException("Rinvio non sicuro")
+                    if (at.protocol != "https" && !Core.owns(platform, at.toString())) throw IOException("Rinvio non sicuro")
                     return@repeat
                 }
                 if (code != HttpURLConnection.HTTP_OK) throw IOException("Risposta $code")

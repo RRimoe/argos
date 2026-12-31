@@ -13,6 +13,9 @@ pub struct Platform {
     /// Altri domini della stessa piattaforma, oltre a quello di `url`.
     #[serde(default)]
     pub extra_hosts: Vec<String>,
+    /// Quelli scritti con `http`: per gli altri vale solo `https`.
+    #[serde(default)]
+    pub http_origins: Vec<Url>,
 }
 
 /// Il file come lo scrive una persona.
@@ -76,7 +79,7 @@ pub fn id_from_name(name: &str) -> String {
     id.trim_end_matches('-').to_string()
 }
 
-/// `https` ovunque; `http` solo verso il computer stesso, per lo sviluppo.
+/// `https`, oppure `http` per le piattaforme interne che non hanno altro.
 fn parse_address(text: &str) -> Result<Url, String> {
     let url = Url::parse(text).map_err(|_| format!("«{text}» non è un indirizzo valido"))?;
     let host = url.host_str().unwrap_or_default();
@@ -86,11 +89,9 @@ fn parse_address(text: &str) -> Result<Url, String> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err("l'indirizzo non deve contenere nome utente o password".into());
     }
-    let local = matches!(host, "localhost" | "127.0.0.1");
     match url.scheme() {
-        "https" => Ok(url),
-        "http" if local => Ok(url),
-        _ => Err(format!("«{text}» deve iniziare con https://")),
+        "https" | "http" => Ok(url),
+        _ => Err(format!("«{text}» deve iniziare con https:// o http://")),
     }
 }
 
@@ -131,13 +132,21 @@ pub fn parse(text: &str) -> Result<Vec<Platform>, ConfigError> {
         }
         let url = parse_address(address).map_err(fail)?;
         let mut extra_hosts = Vec::new();
+        let mut http_origins = Vec::new();
         for extra in entry.altri_domini.iter().map(|d| d.trim()).filter(|d| !d.is_empty()) {
-            let host = parse_address(extra).map_err(fail)?.host_str().unwrap_or_default().to_string();
+            let mut extra = parse_address(extra).map_err(fail)?;
+            let host = extra.host_str().unwrap_or_default().to_string();
+            if extra.scheme() == "http" {
+                extra.set_path("");
+                extra.set_query(None);
+                extra.set_fragment(None);
+                http_origins.push(extra);
+            }
             if !extra_hosts.contains(&host) {
                 extra_hosts.push(host);
             }
         }
-        out.push(Platform { id, name: name.to_string(), url, extra_hosts });
+        out.push(Platform { id, name: name.to_string(), url, extra_hosts, http_origins });
     }
     if out.is_empty() {
         return Err(ConfigError("Il file non contiene ancora nessuna piattaforma.".into()));
@@ -180,7 +189,7 @@ mod tests {
     #[test]
     fn rejects_unsafe_entries() {
         for (name, url) in [
-            ("A", "http://a.example"),
+            ("A", "ftp://a.example"),
             ("A", "file:///c:/x"),
             ("A", "javascript:alert(1)"),
             ("A", "https://u:p@a.example"),
@@ -191,7 +200,7 @@ mod tests {
         ] {
             assert!(one(name, url).is_err(), "{name} {url}");
         }
-        assert!(one("Prova", "http://localhost:3000").is_ok());
+        assert!(one("Prova", "http://server:8080/app").is_ok());
     }
 
     #[test]

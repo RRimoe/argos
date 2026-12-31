@@ -70,7 +70,10 @@ this one. Use another method, such as email and password.
 ## Security and data
 
 - Pages cannot send commands to Argos or read files you did not pick.
-- Only `https` addresses are allowed, except `localhost`.
+- `http` addresses work only if you write them in the file, for internal platforms
+  without `https`. Passwords and data then cross the network unencrypted, so prefer
+  `https` where you can. Features browsers turn off on `http` stay available: saving
+  files, location, clipboard.
 - Argos collects no data. Besides downloading each platform's icon, the only
   site it contacts by itself is GitHub, once a day, to learn the latest version.
   Windows protection from dangerous sites (SmartScreen) stays on.

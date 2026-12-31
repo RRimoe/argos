@@ -73,7 +73,10 @@ password.
 ## Sicurezza e dati
 
 - Le pagine non possono dare comandi ad Argos né leggere file che non hai scelto.
-- Sono ammessi solo indirizzi `https`, tranne `localhost`.
+- Gli indirizzi `http` valgono solo se li scrivi nel file, per le piattaforme interne
+  che non hanno `https`. Lì password e dati viaggiano in chiaro nella rete: dove puoi,
+  usa `https`. Le funzioni che i browser tolgono a `http` restano attive: salvataggio
+  dei file, posizione, appunti.
 - Argos non raccoglie dati. Oltre a scaricare l'icona di ogni piattaforma,
   contatta da sé solo GitHub, una volta al giorno, per sapere qual è l'ultima
   versione. La protezione di Windows dai siti pericolosi (SmartScreen) resta attiva.
