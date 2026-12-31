@@ -248,8 +248,10 @@ await sleep(1000);
 await quit();
 const opening = desktop('watch', exe);
 console.log(`apertura:\n${opening}`);
-const sizes = opening.split(/\r?\n/).filter((l) => l.includes('Tauri Window'));
-check('si apre già a tutto schermo, senza altre finestre', sizes.length === 1, opening);
+// Windows può nasconderla e rimostrarla nello stesso istante: conta che non sia
+// mai apparsa con un'altra dimensione.
+const sizes = new Set(opening.split(/\r?\n/).filter((l) => l.includes('Tauri Window')).map((l) => l.split(' ').pop()));
+check('si apre già a tutto schermo, senza altre finestre', sizes.size === 1, opening);
 await quit();
 ps(`Start-Process '${links[1]}'`);
 const again = await open('intranet.prova:4599', 20000);

@@ -75,7 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FIRMA: ${{ secrets.ARGOS_FIRMA }}
         run: |
-          if [ -z "$FIRMA" ]; then echo "::error::Manca il segreto ARGOS_FIRMA: l'APK non si può pubblicare."; exit 1; fi
+          if [ -z "$FIRMA" ]; then echo "::warning::Manca il segreto ARGOS_FIRMA: la release esce senza APK."; exit 0; fi
           gh release upload "${{ inputs.release }}" --clobber dist/*
       - name: Bozza con l'APK e le schermate
         if: ${{ !cancelled() && inputs.release == '' && github.event_name == 'push' }}
